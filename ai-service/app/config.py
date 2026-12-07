@@ -5,10 +5,38 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.tuning import Tuning, deep_merge
+
+
+class ContractPolicy(BaseModel):
+    """Policy values of the BE contract v2 (docs/be-contract-v2.md). The BE validates candidates against its own
+    deployment policy; these copies let the AI drop items the BE would reject, so one bad item never throws away the
+    whole batch. Keep them equal to (or stricter than) the BE values. Env: ``AI_CONTRACT__<FIELD>``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Memory candidates (api-ai.md §3)
+    importance_min: int = 1
+    importance_max: int = 5
+    memory_content_max_chars: int = 200
+    event_content_max_chars: int = 200
+    max_memories: int = 5
+    max_event_operations: int = 5
+    max_supersedes: int = 3
+    # Relationship axes used when the BE sends no current values (ADR-0005 proposal) and the per-axis delta cap.
+    relationship_axes: list[str] = Field(default_factory=lambda: ["trust", "closeness", "tension"])
+    relationship_max_delta: int = 3
+    # Time zone used to turn "다음 주 금요일" into epoch ms when the model answers with a local date.
+    timezone: str = "Asia/Seoul"
+    # Reply deadlines (seconds). The BE may cancel earlier with its own deadline.
+    reply_first_token_timeout_seconds: float = 30.0
+    reply_total_timeout_seconds: float = 120.0
+    # Circuit breaker around the model provider: after N consecutive provider failures, fail fast for M seconds.
+    breaker_failure_threshold: int = 5
+    breaker_open_seconds: float = 30.0
 
 
 class Settings(BaseSettings):
@@ -108,6 +136,9 @@ class Settings(BaseSettings):
     # Data-decided tuning values with defaults (app/tuning.py, docs/tuning.md)
     tuning_file: str | None = None
     tuning: Tuning = Field(default_factory=Tuning)
+
+    # BE contract v2 (/internal/ai/v2): stateless reply / analysis / summary calls
+    contract: ContractPolicy = Field(default_factory=ContractPolicy)
 
     # SSE
     sse_poll_interval_seconds: float = 0.1

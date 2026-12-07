@@ -1,0 +1,4 @@
+{
+  "error": "AiProviderError",
+  "message": "model provider circuit is open after repeated failures"
+}

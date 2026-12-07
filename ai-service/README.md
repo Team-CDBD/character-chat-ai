@@ -1,6 +1,17 @@
 # ai-service
 
-캐릭터 챗 MVP의 **독립 AI 서비스**입니다. 설계 기준은 프로젝트 문서 「AI 아키텍처와 AI 서버 개발 플랜 v1.0」(이하 plan)이며, BE와는 버전이 있는 계약 `/internal/ai/v1` 으로만 통신합니다.
+캐릭터 챗 MVP의 **독립 AI 서비스**입니다. 설계 기준은 프로젝트 문서 「AI 아키텍처와 AI 서버 개발 플랜」(이하 plan)입니다.
+
+> **2026-12-07 백엔드 명세(api-ai.md) 반영: BE 연동은 계약 v2 `/internal/ai/v2`로 합니다.**
+> 상태(기억·관계·분석 기록)는 백엔드가 갖고, AI는 백엔드가 넘긴 재료로 답변 스트림·기억 후보·요약과 사용량만 돌려줍니다.
+> 백엔드는 TypeScript 어댑터 [`clients/typescript`](clients/typescript)를 붙이면 명세의 `ReplyGenerator`·`MemoryAnalyzer`·`Summarizer` 인터페이스 그대로 호출합니다.
+> 설계와 백엔드 확인 질문: [docs/be-contract-v2.md](docs/be-contract-v2.md). 아래 v1(`/internal/ai/v1`, Lifecycle·Job·AI DB) 내용은 백엔드가 v2로 붙을 때까지 남겨 둔 이전 경로입니다.
+
+| v2 경로 | TS 인터페이스 | 코드 |
+|---|---|---|
+| `POST /internal/ai/v2/replies` (NDJSON 스트림) | `ReplyGenerator.generate` | `app/v2/reply.py` |
+| `POST /internal/ai/v2/memory-analyses` | `MemoryAnalyzer.extract` | `app/v2/analysis.py` |
+| `POST /internal/ai/v2/summaries` | `Summarizer.summarize` | `app/v2/summary.py` |
 
 - Python 3.12 · FastAPI · Pydantic v2 · SQLAlchemy 2 (async) · PostgreSQL 16 + pgvector · Alembic
 - 작업 실행: DB Job 테이블 + 자체 Worker 루프 (`FOR UPDATE SKIP LOCKED`, lease, fencing token). Redis·브로커 없음
@@ -44,6 +55,8 @@ export AI_TEST_DATABASE_URL=postgresql+asyncpg://ai:ai@localhost:5432/ai_test
 .venv/bin/python -m tools.export_contracts --check   # contracts/ 최신 여부
 ```
 
+- `tests/unit/test_v2_contract.py` : 계약 v2 (스트림 형식, 오류 이름, 취소·기한, 서킷, 후보 정리 규칙, 요약 범위). DB 없이 실행
+- `clients/typescript` : 어댑터 테스트 `npm install && npm test` (실서버 E2E는 `AI_E2E_BASE_URL=http://localhost:8080 npm test`)
 - `tests/unit` : 결정적 로직 (관계 Reducer, 기억 검증·Reducer, Context Builder 예산, Output Policy, 미완료 사건, 계약 fixture)
 - `tests/integration` : 실제 DB + Mock Provider로 API·Worker 전체 흐름 (멱등 접수, 활성 Job 1개, SSE 재전송, Regenerate 스냅샷 재사용, fencing, 순서 보장, 골든 시나리오, 정정, False Memory 차단, 초기화·삭제 후 부활 방지)
 
@@ -92,7 +105,10 @@ infra/              docker-compose (로컬)
 | P6 초기화·삭제 | 🟡 차단표식·fencing·정리·늦은 이벤트 무시 / ⬜ 삭제 영수증 상세, 지표 대시보드 |
 | P7 통합·부하 | ⬜ |
 
-## BE와 합의가 필요한 가정 (이번 코드에서 임시로 정한 것)
+## BE와 합의가 필요한 가정
+
+계약 v2의 질문 목록은 [docs/be-contract-v2.md §9](docs/be-contract-v2.md#9-백엔드와-확인할-것)에 있습니다. 아래는 v1 경로의 가정입니다.
+
 
 1. Lifecycle 이벤트 집계 단위: 대화 이벤트는 `CONVERSATION/{conversationId}`, 캐릭터 삭제는 `CHARACTER/{characterId}` 로 각자 `aggregateSeq` 를 1부터 셉니다.
 2. `CharacterRevisionChanged` 는 대화 단위로 발행하고 캐릭터 카드·Persona 전체 사본을 담습니다 (Persona 변경도 같은 이벤트).

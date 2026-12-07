@@ -1,0 +1,20 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "delta",
+      "default": "delta",
+      "title": "Type",
+      "type": "string"
+    },
+    "text": {
+      "title": "Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "text"
+  ],
+  "title": "DeltaChunk",
+  "type": "object"
+}

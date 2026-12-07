@@ -1,0 +1,45 @@
+{
+  "scope": {
+    "chatRoomId": "8a6e0f8e-1f7b-4d0c-9c43-5b8e2f9d7a10",
+    "conversationCycle": "c3f1d2b4-0a9e-4e5f-8b7c-6d5e4f3a2b1c"
+  },
+  "source": {
+    "sourceRange": {
+      "fromSequence": 13,
+      "toSequence": 14
+    },
+    "answerSelections": {
+      "0b9f6c1e-2d3a-4b5c-8e7f-1a2b3c4d5e6f": "7c6b5a49-3e2d-4c1b-9a8f-7e6d5c4b3a29"
+    },
+    "messages": [
+      {
+        "sequence": 13,
+        "content": "나 다음 주 금요일에 면접 있어",
+        "role": "USER"
+      },
+      {
+        "sequence": 14,
+        "content": "면접? …잘 될 거야.",
+        "role": "CHARACTER"
+      }
+    ]
+  },
+  "materials": {
+    "relationship": {
+      "trust": 55,
+      "closeness": 48,
+      "tension": 0
+    },
+    "memories": [
+      {
+        "id": "4e2a9d1c-7b3f-4c8e-9a6d-2f1e0b9c8a7d",
+        "kind": "USER_FACT",
+        "content": "사용자는 라떼를 좋아한다.",
+        "importance": 2,
+        "eventAt": null
+      }
+    ],
+    "unfinishedEvents": []
+  },
+  "now": 1796641200000
+}

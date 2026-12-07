@@ -1,0 +1,27 @@
+{
+  "additionalProperties": false,
+  "description": "Body of every non-2xx response, and of the ``error`` line of a reply stream.",
+  "properties": {
+    "error": {
+      "enum": [
+        "AiTimeoutError",
+        "AiProviderError",
+        "AiContentBlockedError",
+        "AiInvalidInputError",
+        "AiUnauthorizedError"
+      ],
+      "title": "Error",
+      "type": "string"
+    },
+    "message": {
+      "default": "",
+      "title": "Message",
+      "type": "string"
+    }
+  },
+  "required": [
+    "error"
+  ],
+  "title": "ErrorBody",
+  "type": "object"
+}
