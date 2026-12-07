@@ -20,6 +20,7 @@ JsonScript = Callable[[list[PromptMessage]], dict[str, Any]]
 
 EMPTY_RESULTS: dict[str, dict[str, Any]] = {
     "extract-v1": {"memories": [], "relationEvents": [], "resolves": []},
+    "extract-v2": {"memories": [], "unfinishedEvents": [], "relationshipDelta": None},
     "summary-v1": {"summary": ""},
     "baseline-v1": {"trust": 50, "closeness": 40, "tension": 0},
     "revision-check-v1": {"conflicts": []},
@@ -60,7 +61,7 @@ class MockProvider:
         script = self.json_scripts.get(schema_name)
         if script is not None:
             result = script(messages)
-        elif schema_name == "summary-v1":
+        elif schema_name in ("summary-v1", "summary-v2"):
             body = messages[-1].content if messages else ""
             result = {"summary": body[-600:]}
         elif schema_name in EMPTY_RESULTS:

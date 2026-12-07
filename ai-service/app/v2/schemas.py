@@ -1,0 +1,267 @@
+"""BE contract v2: the values of api-ai.md (ReplyGenerator, MemoryAnalyzer, Summarizer, Usage, error names).
+
+The BE spec defines TypeScript interfaces. The AI service runs as its own process, so the same values travel as
+JSON over HTTP (api-ai.md §1 "별도 서비스로 나누게 되면 같은 값을 JSON으로 주고받는 HTTP 경로로 옮긴다"):
+
+* field names are the spec's camelCase names, unchanged;
+* every time is a Unix epoch **millisecond** number;
+* the AI keeps no state between calls: everything it needs comes in the request (api-ai.md §1 범위).
+
+Inputs ignore unknown fields so the BE can add fields without breaking the AI (tolerant reader). Outputs carry
+exactly the spec's fields.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+CONTRACT_VERSION = "2.0"
+
+EpochMs = Annotated[int, Field(ge=0, description="Unix epoch milliseconds")]
+ReplyPurpose = Literal["REPLY", "RETRY", "REGENERATE"]
+UsagePurpose = Literal["REPLY", "RETRY", "REGENERATE", "MEMORY_EXTRACTION", "SUMMARY", "EMBEDDING"]
+MemoryKind = Literal["USER_FACT", "SCHEDULE", "SHARED_EVENT", "RELATIONSHIP_EVENT"]
+MEMORY_KINDS: tuple[str, ...] = ("USER_FACT", "SCHEDULE", "SHARED_EVENT", "RELATIONSHIP_EVENT")
+ErrorName = Literal[
+    "AiTimeoutError", "AiProviderError", "AiContentBlockedError", "AiInvalidInputError", "AiUnauthorizedError"
+]
+
+
+class In(BaseModel):
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+
+class Out(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+# ---------------------------------------------------------------- common
+
+
+class Usage(Out):
+    purpose: UsagePurpose
+    provider: str
+    model: str
+    inputTokens: int = Field(ge=0)
+    outputTokens: int = Field(ge=0)
+    cachedInputTokens: int = Field(ge=0)
+
+
+class Scope(In):
+    chatRoomId: str
+    conversationCycle: str
+
+
+class ErrorBody(Out):
+    """Body of every non-2xx response, and of the ``error`` line of a reply stream."""
+
+    error: ErrorName
+    message: str = ""
+
+
+# ---------------------------------------------------------------- 2. reply
+
+
+class CharacterSettings(In):
+    name: str = Field(min_length=1)
+    introduction: str = ""
+    personality: str = ""
+    speechStyle: str | None = None
+    background: str | None = None
+    relationshipToUser: str = ""
+    additionalSettings: str | None = None
+
+
+class Persona(In):
+    name: str = Field(min_length=1)
+    age: str | None = None
+    role: str | None = None
+    relationshipNotes: str | None = None
+    description: str | None = None
+
+
+class RecentMessage(In):
+    sequence: int
+    role: Literal["SCENE", "USER", "CHARACTER"]
+    content: str
+
+
+class GenerationMemory(In):
+    kind: str
+    content: str
+    importance: int
+    eventAt: EpochMs | None = None
+
+
+class GenerationEvent(In):
+    content: str
+    dueAt: EpochMs | None = None
+
+
+class GenerationMaterials(In):
+    relationship: dict[str, float] = Field(default_factory=dict)
+    memories: list[GenerationMemory] = Field(default_factory=list)
+    unfinishedEvents: list[GenerationEvent] = Field(default_factory=list)
+
+
+class ReplyInput(In):
+    requestId: str = Field(min_length=1)
+    purpose: ReplyPurpose
+    character: CharacterSettings
+    persona: Persona
+    firstScene: str = ""
+    summary: str | None = None
+    recentMessages: list[RecentMessage] = Field(default_factory=list)
+    latestUserMessage: str
+    memory: GenerationMaterials = Field(default_factory=GenerationMaterials)
+    now: EpochMs
+    # Proposed addition (open question Q3): earlier candidates of the same message on REGENERATE, so the new
+    # answer can differ from them. Optional; ignored when absent.
+    previousCandidates: list[str] = Field(default_factory=list)
+
+
+class DeltaChunk(Out):
+    type: Literal["delta"] = "delta"
+    text: str
+
+
+class DoneChunk(Out):
+    type: Literal["done"] = "done"
+    text: str
+    usage: Usage
+
+
+class ErrorChunk(Out):
+    """Stream-only line: the generation failed after the HTTP response started. The TS adapter throws it."""
+
+    type: Literal["error"] = "error"
+    error: ErrorName
+    message: str = ""
+
+
+# ---------------------------------------------------------------- 3. memory analysis
+
+
+class SourceRange(In):
+    fromSequence: int
+    toSequence: int
+
+
+class AnalysisMessage(In):
+    sequence: int
+    content: str
+    # Proposed in api-ai.md §3 ("role을 더하자고 제안"). Optional until the BE sends it.
+    role: Literal["USER", "CHARACTER", "SCENE"] | None = None
+
+
+class AnalysisSource(In):
+    sourceRange: SourceRange
+    answerSelections: dict[str, str] = Field(default_factory=dict)
+    messages: list[AnalysisMessage]
+
+
+class ActiveMemory(In):
+    id: str
+    kind: str = ""
+    content: str = ""
+    importance: int | None = None
+    eventAt: EpochMs | None = None
+
+
+class OpenEvent(In):
+    id: str
+    content: str = ""
+    dueAt: EpochMs | None = None
+
+
+class AnalysisMaterials(In):
+    relationship: dict[str, float] = Field(default_factory=dict)
+    memories: list[ActiveMemory] = Field(default_factory=list)
+    unfinishedEvents: list[OpenEvent] = Field(default_factory=list)
+
+
+class AnalysisInput(In):
+    scope: Scope
+    source: AnalysisSource
+    materials: AnalysisMaterials = Field(default_factory=AnalysisMaterials)
+    # Proposed addition (open question Q5): the time "다음 주 금요일" is relative to. Server time when absent.
+    now: EpochMs | None = None
+
+
+class ExistingEventRef(Out):
+    kind: Literal["existing"] = "existing"
+    id: str
+
+
+class NewEventRef(Out):
+    kind: Literal["new"] = "new"
+    tempRef: str
+
+
+class MemoryCandidate(Out):
+    tempRef: str
+    kind: MemoryKind
+    content: str
+    importance: int
+    eventAt: EpochMs | None
+    unfinishedEvent: ExistingEventRef | NewEventRef | None
+    sourceSequence: int
+    supersedes: list[str]
+
+
+class OpenEventOp(Out):
+    operation: Literal["open"] = "open"
+    tempRef: str
+    content: str
+    dueAt: EpochMs | None
+    sourceSequence: int
+
+
+class CloseEventOp(Out):
+    operation: Literal["resolve", "cancel"]
+    id: str
+    sourceSequence: int
+
+
+class RelationshipDelta(Out):
+    delta: dict[str, int]
+    reason: str
+    sourceSequence: int
+
+
+class CandidateBatch(Out):
+    memories: list[MemoryCandidate] = Field(default_factory=list)
+    unfinishedEvents: list[OpenEventOp | CloseEventOp] = Field(default_factory=list)
+    relationshipDelta: RelationshipDelta | None = None
+
+
+class AnalysisResult(Out):
+    candidates: CandidateBatch
+    usage: Usage
+
+
+# ---------------------------------------------------------------- 4. summary
+
+
+class SummaryMessage(In):
+    sequence: int
+    role: Literal["USER", "CHARACTER", "SCENE"]
+    content: str
+
+
+class SummarizeInput(In):
+    scope: Scope
+    previousSummary: str | None = None
+    messages: list[SummaryMessage] = Field(min_length=1)
+
+
+class SummarizeResult(Out):
+    summary: str
+    coveredToSequence: int
+    usage: Usage
+
+
+def dump(model: BaseModel) -> dict[str, Any]:
+    return model.model_dump(mode="json")

@@ -1,0 +1,43 @@
+{
+  "candidates": {
+    "memories": [
+      {
+        "tempRef": "m-1",
+        "kind": "SCHEDULE",
+        "content": "사용자는 다음 주 금요일에 면접이 있다.",
+        "importance": 4,
+        "eventAt": 1797519600000,
+        "unfinishedEvent": {
+          "kind": "new",
+          "tempRef": "e-1"
+        },
+        "sourceSequence": 13,
+        "supersedes": []
+      }
+    ],
+    "unfinishedEvents": [
+      {
+        "operation": "open",
+        "tempRef": "e-1",
+        "content": "면접 결과를 기다린다",
+        "dueAt": 1797519600000,
+        "sourceSequence": 13
+      }
+    ],
+    "relationshipDelta": {
+      "delta": {
+        "trust": 1
+      },
+      "reason": "처음으로 개인적인 고민을 털어놓았다",
+      "sourceSequence": 13
+    }
+  },
+  "usage": {
+    "purpose": "MEMORY_EXTRACTION",
+    "provider": "ollama",
+    "model": "gemma4:12b",
+    "inputTokens": 912,
+    "outputTokens": 120,
+    "cachedInputTokens": 0
+  }
+}

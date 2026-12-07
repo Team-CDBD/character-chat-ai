@@ -1,0 +1,241 @@
+{
+  "$defs": {
+    "ActiveMemory": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "default": "",
+          "title": "Kind",
+          "type": "string"
+        },
+        "content": {
+          "default": "",
+          "title": "Content",
+          "type": "string"
+        },
+        "importance": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Importance"
+        },
+        "eventAt": {
+          "anyOf": [
+            {
+              "description": "Unix epoch milliseconds",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eventat"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "ActiveMemory",
+      "type": "object"
+    },
+    "AnalysisMaterials": {
+      "properties": {
+        "relationship": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Relationship",
+          "type": "object"
+        },
+        "memories": {
+          "items": {
+            "$ref": "#/$defs/ActiveMemory"
+          },
+          "title": "Memories",
+          "type": "array"
+        },
+        "unfinishedEvents": {
+          "items": {
+            "$ref": "#/$defs/OpenEvent"
+          },
+          "title": "Unfinishedevents",
+          "type": "array"
+        }
+      },
+      "title": "AnalysisMaterials",
+      "type": "object"
+    },
+    "AnalysisMessage": {
+      "properties": {
+        "sequence": {
+          "title": "Sequence",
+          "type": "integer"
+        },
+        "content": {
+          "title": "Content",
+          "type": "string"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "enum": [
+                "USER",
+                "CHARACTER",
+                "SCENE"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Role"
+        }
+      },
+      "required": [
+        "sequence",
+        "content"
+      ],
+      "title": "AnalysisMessage",
+      "type": "object"
+    },
+    "AnalysisSource": {
+      "properties": {
+        "sourceRange": {
+          "$ref": "#/$defs/SourceRange"
+        },
+        "answerSelections": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Answerselections",
+          "type": "object"
+        },
+        "messages": {
+          "items": {
+            "$ref": "#/$defs/AnalysisMessage"
+          },
+          "title": "Messages",
+          "type": "array"
+        }
+      },
+      "required": [
+        "sourceRange",
+        "messages"
+      ],
+      "title": "AnalysisSource",
+      "type": "object"
+    },
+    "OpenEvent": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "content": {
+          "default": "",
+          "title": "Content",
+          "type": "string"
+        },
+        "dueAt": {
+          "anyOf": [
+            {
+              "description": "Unix epoch milliseconds",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dueat"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "OpenEvent",
+      "type": "object"
+    },
+    "Scope": {
+      "properties": {
+        "chatRoomId": {
+          "title": "Chatroomid",
+          "type": "string"
+        },
+        "conversationCycle": {
+          "title": "Conversationcycle",
+          "type": "string"
+        }
+      },
+      "required": [
+        "chatRoomId",
+        "conversationCycle"
+      ],
+      "title": "Scope",
+      "type": "object"
+    },
+    "SourceRange": {
+      "properties": {
+        "fromSequence": {
+          "title": "Fromsequence",
+          "type": "integer"
+        },
+        "toSequence": {
+          "title": "Tosequence",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "fromSequence",
+        "toSequence"
+      ],
+      "title": "SourceRange",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "scope": {
+      "$ref": "#/$defs/Scope"
+    },
+    "source": {
+      "$ref": "#/$defs/AnalysisSource"
+    },
+    "materials": {
+      "$ref": "#/$defs/AnalysisMaterials"
+    },
+    "now": {
+      "anyOf": [
+        {
+          "description": "Unix epoch milliseconds",
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Now"
+    }
+  },
+  "required": [
+    "scope",
+    "source"
+  ],
+  "title": "AnalysisInput",
+  "type": "object"
+}

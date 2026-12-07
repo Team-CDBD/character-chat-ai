@@ -28,6 +28,7 @@ class Usage:
     model: str
     input_tokens: int = 0
     output_tokens: int = 0
+    cached_input_tokens: int = 0  # prompt tokens served from the provider's cache (0 when not reported)
 
     def as_dict(self) -> dict[str, Any]:
         return {"model": self.model, "inputTokens": self.input_tokens, "outputTokens": self.output_tokens}
@@ -47,6 +48,10 @@ class ProviderError(Exception):
 
 class ProviderTimeout(ProviderError):
     pass
+
+
+class ProviderContentBlocked(ProviderError):
+    """The provider refused the request or stopped the output under its safety policy."""
 
 
 # ``estimate_tokens`` (re-exported) is the fixed conservative estimate; the adapter prefers an exact or

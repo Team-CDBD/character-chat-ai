@@ -1,0 +1,130 @@
+"""HTTP form of api-ai.md (BE contract v2): ``/internal/ai/v2``.
+
+| TS interface (api-ai.md)          | HTTP                                   | body                                      |
+|-----------------------------------|----------------------------------------|-------------------------------------------|
+| ``ReplyGenerator.generate``       | ``POST /internal/ai/v2/replies``       | ReplyInput → NDJSON stream of ReplyChunk  |
+| ``MemoryAnalyzer.extract``        | ``POST /internal/ai/v2/memory-analyses`` | AnalysisInput → ``{candidates, usage}``  |
+| ``Summarizer.summarize``          | ``POST /internal/ai/v2/summaries``     | SummarizeInput → ``{summary, coveredToSequence, usage}`` |
+
+* Errors: non-2xx with ``{"error": "<ErrorName>", "message"}``. Inside a started reply stream an error is the line
+  ``{"type": "error", "error": "<ErrorName>", "message"}``; the stream then ends without ``done``.
+* Cancel (``AbortSignal``): close the connection. The model call stops; nothing is stored, so nothing to undo.
+* No database access: every call is self-contained.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import logging
+from collections.abc import AsyncIterator
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, StreamingResponse
+
+from app.services import Services
+from app.v2 import analysis, reply, summary
+from app.v2.errors import AiError, AiProviderError
+from app.v2.schemas import (
+    CONTRACT_VERSION,
+    AnalysisInput,
+    AnalysisResult,
+    ErrorBody,
+    ErrorChunk,
+    ReplyInput,
+    SummarizeInput,
+    SummarizeResult,
+)
+
+log = logging.getLogger(__name__)
+PREFIX = "/internal/ai/v2"
+router = APIRouter(prefix=PREFIX, tags=["contract-v2"])
+
+
+class AiUnauthorizedError(AiError):
+    name = "AiUnauthorizedError"
+
+
+def get_services(request: Request) -> Services:
+    return request.app.state.services
+
+
+ServicesDep = Annotated[Services, Depends(get_services)]
+
+
+def require_service_auth(request: Request, authorization: Annotated[str | None, Header()] = None) -> None:
+    tokens: list[str] = request.app.state.services.settings.service_tokens
+    supplied = (authorization or "").removeprefix("Bearer ").strip()
+    if not supplied or not any(hmac.compare_digest(supplied, t) for t in tokens):
+        raise AiUnauthorizedError("service token required")
+
+
+ERRORS = {
+    401: {"model": ErrorBody, "description": "AiUnauthorizedError"},
+    422: {"model": ErrorBody, "description": "AiInvalidInputError | AiContentBlockedError"},
+    502: {"model": ErrorBody, "description": "AiProviderError"},
+    504: {"model": ErrorBody, "description": "AiTimeoutError"},
+}
+
+
+def _line(model) -> bytes:
+    return (json.dumps(model.model_dump(mode="json"), ensure_ascii=False) + "\n").encode()
+
+
+@router.post(
+    "/replies",
+    dependencies=[Depends(require_service_auth)],
+    responses={200: {"content": {"application/x-ndjson": {}},
+                     "description": "One JSON object per line: delta* then done (or error)"}, **ERRORS},
+)
+async def create_reply(inp: ReplyInput, sv: ServicesDep) -> StreamingResponse:
+    sv.breaker.before_call()  # fail fast with a plain 502 while the provider circuit is open
+
+    async def body() -> AsyncIterator[bytes]:
+        try:
+            async for chunk in reply.generate(sv, inp):
+                yield _line(chunk)
+        except AiError as exc:
+            yield _line(ErrorChunk(error=exc.name, message=exc.message))
+        except Exception as exc:  # never leave the BE without a final line
+            log.exception("reply %s failed", inp.requestId)
+            err = AiProviderError(f"{type(exc).__name__}")
+            yield _line(ErrorChunk(error=err.name, message=err.message))
+
+    return StreamingResponse(body(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+@router.post("/memory-analyses", response_model=AnalysisResult, dependencies=[Depends(require_service_auth)],
+             responses=ERRORS)
+async def create_memory_analysis(inp: AnalysisInput, sv: ServicesDep) -> AnalysisResult:
+    return await analysis.extract(sv, inp)
+
+
+@router.post("/summaries", response_model=SummarizeResult, dependencies=[Depends(require_service_auth)],
+             responses=ERRORS)
+async def create_summary(inp: SummarizeInput, sv: ServicesDep) -> SummarizeResult:
+    return await summary.summarize(sv, inp)
+
+
+@router.get("/health")
+async def health(sv: ServicesDep) -> dict[str, str]:
+    """Liveness of the v2 path. Does not call the model or the database."""
+    return {"status": "ok", "contractVersion": CONTRACT_VERSION, "provider": sv.provider.provider.name,
+            "circuit": sv.breaker.state}
+
+
+async def ai_error_handler(_: Request, exc: AiError) -> JSONResponse:
+    return JSONResponse(ErrorBody(error=exc.name, message=exc.message).model_dump(), status_code=exc.status)
+
+
+async def validation_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    if not request.url.path.startswith(PREFIX):
+        return await request_validation_exception_handler(request, exc)
+    first = exc.errors()[0] if exc.errors() else {}
+    where = ".".join(str(p) for p in first.get("loc", ()) if p != "body")
+    message = f"{where}: {first.get('msg', 'invalid')}" if where else str(first.get("msg", "invalid request"))
+    return JSONResponse(ErrorBody(error="AiInvalidInputError", message=message).model_dump(), status_code=422)

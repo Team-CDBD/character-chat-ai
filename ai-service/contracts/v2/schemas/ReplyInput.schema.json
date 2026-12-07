@@ -1,0 +1,326 @@
+{
+  "$defs": {
+    "CharacterSettings": {
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "introduction": {
+          "default": "",
+          "title": "Introduction",
+          "type": "string"
+        },
+        "personality": {
+          "default": "",
+          "title": "Personality",
+          "type": "string"
+        },
+        "speechStyle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speechstyle"
+        },
+        "background": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Background"
+        },
+        "relationshipToUser": {
+          "default": "",
+          "title": "Relationshiptouser",
+          "type": "string"
+        },
+        "additionalSettings": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Additionalsettings"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "CharacterSettings",
+      "type": "object"
+    },
+    "GenerationEvent": {
+      "properties": {
+        "content": {
+          "title": "Content",
+          "type": "string"
+        },
+        "dueAt": {
+          "anyOf": [
+            {
+              "description": "Unix epoch milliseconds",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dueat"
+        }
+      },
+      "required": [
+        "content"
+      ],
+      "title": "GenerationEvent",
+      "type": "object"
+    },
+    "GenerationMaterials": {
+      "properties": {
+        "relationship": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Relationship",
+          "type": "object"
+        },
+        "memories": {
+          "items": {
+            "$ref": "#/$defs/GenerationMemory"
+          },
+          "title": "Memories",
+          "type": "array"
+        },
+        "unfinishedEvents": {
+          "items": {
+            "$ref": "#/$defs/GenerationEvent"
+          },
+          "title": "Unfinishedevents",
+          "type": "array"
+        }
+      },
+      "title": "GenerationMaterials",
+      "type": "object"
+    },
+    "GenerationMemory": {
+      "properties": {
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "content": {
+          "title": "Content",
+          "type": "string"
+        },
+        "importance": {
+          "title": "Importance",
+          "type": "integer"
+        },
+        "eventAt": {
+          "anyOf": [
+            {
+              "description": "Unix epoch milliseconds",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eventat"
+        }
+      },
+      "required": [
+        "kind",
+        "content",
+        "importance"
+      ],
+      "title": "GenerationMemory",
+      "type": "object"
+    },
+    "Persona": {
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "age": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Age"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Role"
+        },
+        "relationshipNotes": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Relationshipnotes"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Persona",
+      "type": "object"
+    },
+    "RecentMessage": {
+      "properties": {
+        "sequence": {
+          "title": "Sequence",
+          "type": "integer"
+        },
+        "role": {
+          "enum": [
+            "SCENE",
+            "USER",
+            "CHARACTER"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "content": {
+          "title": "Content",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sequence",
+        "role",
+        "content"
+      ],
+      "title": "RecentMessage",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "requestId": {
+      "minLength": 1,
+      "title": "Requestid",
+      "type": "string"
+    },
+    "purpose": {
+      "enum": [
+        "REPLY",
+        "RETRY",
+        "REGENERATE"
+      ],
+      "title": "Purpose",
+      "type": "string"
+    },
+    "character": {
+      "$ref": "#/$defs/CharacterSettings"
+    },
+    "persona": {
+      "$ref": "#/$defs/Persona"
+    },
+    "firstScene": {
+      "default": "",
+      "title": "Firstscene",
+      "type": "string"
+    },
+    "summary": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Summary"
+    },
+    "recentMessages": {
+      "items": {
+        "$ref": "#/$defs/RecentMessage"
+      },
+      "title": "Recentmessages",
+      "type": "array"
+    },
+    "latestUserMessage": {
+      "title": "Latestusermessage",
+      "type": "string"
+    },
+    "memory": {
+      "$ref": "#/$defs/GenerationMaterials"
+    },
+    "now": {
+      "description": "Unix epoch milliseconds",
+      "minimum": 0,
+      "title": "Now",
+      "type": "integer"
+    },
+    "previousCandidates": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Previouscandidates",
+      "type": "array"
+    }
+  },
+  "required": [
+    "requestId",
+    "purpose",
+    "character",
+    "persona",
+    "latestUserMessage",
+    "now"
+  ],
+  "title": "ReplyInput",
+  "type": "object"
+}

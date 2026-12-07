@@ -12,6 +12,7 @@ import httpx
 from app.providers.base import (
     ChatParams,
     PromptMessage,
+    ProviderContentBlocked,
     ProviderError,
     ProviderTimeout,
     Usage,
@@ -66,12 +67,14 @@ class OpenAIProvider:
                         break
                     chunk = json.loads(data)
                     if usage := chunk.get("usage"):
-                        yield Usage(chunk["model"], usage["prompt_tokens"], usage["completion_tokens"])
+                        yield _usage(chunk["model"], usage)
                     for choice in chunk["choices"]:
                         if content := choice["delta"].get("content"):
                             has_text = True
                             yield content
                         reason = choice.get("finish_reason")
+                        if reason == "content_filter":
+                            raise ProviderContentBlocked("OpenAI content filter stopped the response")
                         if reason and reason != "stop":
                             raise ProviderError("OpenAI response did not finish normally")
                         stopped |= reason == "stop"
@@ -95,13 +98,14 @@ class OpenAIProvider:
         payload["response_format"] = {"type": "json_object"}
         data = await self._post("chat/completions", payload)
         choice = data["choices"][0]
-        if choice["finish_reason"] != "stop" or choice["message"].get("refusal"):
+        if choice["finish_reason"] == "content_filter" or choice["message"].get("refusal"):
+            raise ProviderContentBlocked(f"{schema_name} refused by OpenAI")
+        if choice["finish_reason"] != "stop":
             raise ProviderError(f"incomplete {schema_name} response")
         result = json.loads(choice["message"]["content"])
         if not isinstance(result, dict):
             raise ProviderError(f"expected {schema_name} object")
-        usage = data["usage"]
-        return result, Usage(data["model"], usage["prompt_tokens"], usage["completion_tokens"])
+        return result, _usage(data["model"], data["usage"])
 
     async def embed(self, texts: list[str], model: str) -> tuple[list[list[float]], Usage]:
         data = await self._post("embeddings", {"model": model, "input": texts, "encoding_format": "float"})
@@ -109,3 +113,8 @@ class OpenAIProvider:
         if [row["index"] for row in rows] != list(range(len(texts))):
             raise ProviderError("incomplete embedding response")
         return [row["embedding"] for row in rows], Usage(data["model"], data["usage"]["prompt_tokens"])
+
+
+def _usage(model: str, usage: dict[str, Any]) -> Usage:
+    cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+    return Usage(model, usage["prompt_tokens"], usage["completion_tokens"], cached_input_tokens=cached)

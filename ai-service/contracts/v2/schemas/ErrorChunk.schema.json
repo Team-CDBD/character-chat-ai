@@ -1,0 +1,33 @@
+{
+  "additionalProperties": false,
+  "description": "Stream-only line: the generation failed after the HTTP response started. The TS adapter throws it.",
+  "properties": {
+    "type": {
+      "const": "error",
+      "default": "error",
+      "title": "Type",
+      "type": "string"
+    },
+    "error": {
+      "enum": [
+        "AiTimeoutError",
+        "AiProviderError",
+        "AiContentBlockedError",
+        "AiInvalidInputError",
+        "AiUnauthorizedError"
+      ],
+      "title": "Error",
+      "type": "string"
+    },
+    "message": {
+      "default": "",
+      "title": "Message",
+      "type": "string"
+    }
+  },
+  "required": [
+    "error"
+  ],
+  "title": "ErrorChunk",
+  "type": "object"
+}

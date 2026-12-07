@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Character Chat AI Service",
-    "summary": "BE-AI contract /internal/ai/v1",
+    "summary": "BE-AI contract v2 /internal/ai/v2 (stateless, api-ai.md) and legacy v1 /internal/ai/v1",
     "version": "0.1.0"
   },
   "paths": {
@@ -421,10 +421,349 @@
           }
         }
       }
+    },
+    "/internal/ai/v2/replies": {
+      "post": {
+        "tags": [
+          "contract-v2"
+        ],
+        "summary": "Create Reply",
+        "operationId": "create_reply_internal_ai_v2_replies_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplyInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One JSON object per line: delta* then done (or error)",
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "application/x-ndjson": {}
+            }
+          },
+          "401": {
+            "description": "AiUnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__v2__schemas__ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "AiInvalidInputError | AiContentBlockedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__v2__schemas__ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "AiProviderError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__v2__schemas__ErrorBody"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "AiTimeoutError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__v2__schemas__ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/ai/v2/memory-analyses": {
+      "post": {
+        "tags": [
+          "contract-v2"
+        ],
+        "summary": "Create Memory Analysis",
+        "operationId": "create_memory_analysis_internal_ai_v2_memory_analyses_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalysisInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AiUnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__v2__schemas__ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "AiInvalidInputError | AiContentBlockedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__v2__schemas__ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "AiProviderError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__v2__schemas__ErrorBody"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "AiTimeoutError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__v2__schemas__ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/ai/v2/summaries": {
+      "post": {
+        "tags": [
+          "contract-v2"
+        ],
+        "summary": "Create Summary",
+        "operationId": "create_summary_internal_ai_v2_summaries_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SummarizeInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummarizeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AiUnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__v2__schemas__ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "AiInvalidInputError | AiContentBlockedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__v2__schemas__ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "AiProviderError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__v2__schemas__ErrorBody"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "AiTimeoutError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__v2__schemas__ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/ai/v2/health": {
+      "get": {
+        "tags": [
+          "contract-v2"
+        ],
+        "summary": "Health",
+        "description": "Liveness of the v2 path. Does not call the model or the database.",
+        "operationId": "health_internal_ai_v2_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Health Internal Ai V2 Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "ActiveMemory": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "default": ""
+          },
+          "content": {
+            "type": "string",
+            "title": "Content",
+            "default": ""
+          },
+          "importance": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Importance"
+          },
+          "eventAt": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0,
+                "description": "Unix epoch milliseconds"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eventat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "ActiveMemory"
+      },
       "AggregateType": {
         "type": "string",
         "enum": [
@@ -432,6 +771,143 @@
           "CHARACTER"
         ],
         "title": "AggregateType"
+      },
+      "AnalysisInput": {
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/Scope"
+          },
+          "source": {
+            "$ref": "#/components/schemas/AnalysisSource"
+          },
+          "materials": {
+            "$ref": "#/components/schemas/AnalysisMaterials"
+          },
+          "now": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0,
+                "description": "Unix epoch milliseconds"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Now"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scope",
+          "source"
+        ],
+        "title": "AnalysisInput"
+      },
+      "AnalysisMaterials": {
+        "properties": {
+          "relationship": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Relationship"
+          },
+          "memories": {
+            "items": {
+              "$ref": "#/components/schemas/ActiveMemory"
+            },
+            "type": "array",
+            "title": "Memories"
+          },
+          "unfinishedEvents": {
+            "items": {
+              "$ref": "#/components/schemas/OpenEvent"
+            },
+            "type": "array",
+            "title": "Unfinishedevents"
+          }
+        },
+        "type": "object",
+        "title": "AnalysisMaterials"
+      },
+      "AnalysisMessage": {
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "title": "Sequence"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "USER",
+                  "CHARACTER",
+                  "SCENE"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sequence",
+          "content"
+        ],
+        "title": "AnalysisMessage"
+      },
+      "AnalysisResult": {
+        "properties": {
+          "candidates": {
+            "$ref": "#/components/schemas/CandidateBatch"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/app__v2__schemas__Usage"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "candidates",
+          "usage"
+        ],
+        "title": "AnalysisResult"
+      },
+      "AnalysisSource": {
+        "properties": {
+          "sourceRange": {
+            "$ref": "#/components/schemas/SourceRange"
+          },
+          "answerSelections": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Answerselections"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisMessage"
+            },
+            "type": "array",
+            "title": "Messages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sourceRange",
+          "messages"
+        ],
+        "title": "AnalysisSource"
       },
       "AnswerCommitted": {
         "properties": {
@@ -558,6 +1034,44 @@
           "text"
         ],
         "title": "AssistantMessage"
+      },
+      "CandidateBatch": {
+        "properties": {
+          "memories": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryCandidate"
+            },
+            "type": "array",
+            "title": "Memories"
+          },
+          "unfinishedEvents": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/OpenEventOp"
+                },
+                {
+                  "$ref": "#/components/schemas/CloseEventOp"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Unfinishedevents"
+          },
+          "relationshipDelta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RelationshipDelta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CandidateBatch"
       },
       "CharacterCard": {
         "properties": {
@@ -799,6 +1313,68 @@
         ],
         "title": "CharacterRevisionChangedPayload"
       },
+      "CharacterSettings": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          },
+          "introduction": {
+            "type": "string",
+            "title": "Introduction",
+            "default": ""
+          },
+          "personality": {
+            "type": "string",
+            "title": "Personality",
+            "default": ""
+          },
+          "speechStyle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speechstyle"
+          },
+          "background": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Background"
+          },
+          "relationshipToUser": {
+            "type": "string",
+            "title": "Relationshiptouser",
+            "default": ""
+          },
+          "additionalSettings": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Additionalsettings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "CharacterSettings"
+      },
       "ChatMessage": {
         "properties": {
           "id": {
@@ -824,6 +1400,34 @@
           "sentAt"
         ],
         "title": "ChatMessage"
+      },
+      "CloseEventOp": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "resolve",
+              "cancel"
+            ],
+            "title": "Operation"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "sourceSequence": {
+            "type": "integer",
+            "title": "Sourcesequence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation",
+          "id",
+          "sourceSequence"
+        ],
+        "title": "CloseEventOp"
       },
       "ConversationOpened": {
         "properties": {
@@ -1083,29 +1687,6 @@
         ],
         "title": "ConversationState"
       },
-      "ErrorBody": {
-        "properties": {
-          "code": {
-            "$ref": "#/components/schemas/ErrorCode"
-          },
-          "message": {
-            "type": "string",
-            "title": "Message"
-          },
-          "retryable": {
-            "type": "boolean",
-            "title": "Retryable"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "code",
-          "message",
-          "retryable"
-        ],
-        "title": "ErrorBody"
-      },
       "ErrorCode": {
         "type": "string",
         "enum": [
@@ -1119,6 +1700,26 @@
           "INTERNAL"
         ],
         "title": "ErrorCode"
+      },
+      "ExistingEventRef": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "existing",
+            "title": "Kind",
+            "default": "existing"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "ExistingEventRef"
       },
       "GenerationAccepted": {
         "properties": {
@@ -1137,6 +1738,95 @@
           "status"
         ],
         "title": "GenerationAccepted"
+      },
+      "GenerationEvent": {
+        "properties": {
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "dueAt": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0,
+                "description": "Unix epoch milliseconds"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dueat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "content"
+        ],
+        "title": "GenerationEvent"
+      },
+      "GenerationMaterials": {
+        "properties": {
+          "relationship": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Relationship"
+          },
+          "memories": {
+            "items": {
+              "$ref": "#/components/schemas/GenerationMemory"
+            },
+            "type": "array",
+            "title": "Memories"
+          },
+          "unfinishedEvents": {
+            "items": {
+              "$ref": "#/components/schemas/GenerationEvent"
+            },
+            "type": "array",
+            "title": "Unfinishedevents"
+          }
+        },
+        "type": "object",
+        "title": "GenerationMaterials"
+      },
+      "GenerationMemory": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "importance": {
+            "type": "integer",
+            "title": "Importance"
+          },
+          "eventAt": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0,
+                "description": "Unix epoch milliseconds"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eventat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "content",
+          "importance"
+        ],
+        "title": "GenerationMemory"
       },
       "GenerationMode": {
         "type": "string",
@@ -1300,7 +1990,7 @@
           "usage": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Usage"
+                "$ref": "#/components/schemas/app__api__schemas__Usage"
               },
               {
                 "type": "null"
@@ -1310,7 +2000,7 @@
           "error": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ErrorBody"
+                "$ref": "#/components/schemas/app__api__schemas__ErrorBody"
               },
               {
                 "type": "null"
@@ -1458,6 +2148,178 @@
         ],
         "title": "LifecycleReceiptStatus"
       },
+      "MemoryCandidate": {
+        "properties": {
+          "tempRef": {
+            "type": "string",
+            "title": "Tempref"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "USER_FACT",
+              "SCHEDULE",
+              "SHARED_EVENT",
+              "RELATIONSHIP_EVENT"
+            ],
+            "title": "Kind"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "importance": {
+            "type": "integer",
+            "title": "Importance"
+          },
+          "eventAt": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0,
+                "description": "Unix epoch milliseconds"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eventat"
+          },
+          "unfinishedEvent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExistingEventRef"
+              },
+              {
+                "$ref": "#/components/schemas/NewEventRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unfinishedevent"
+          },
+          "sourceSequence": {
+            "type": "integer",
+            "title": "Sourcesequence"
+          },
+          "supersedes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Supersedes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tempRef",
+          "kind",
+          "content",
+          "importance",
+          "eventAt",
+          "unfinishedEvent",
+          "sourceSequence",
+          "supersedes"
+        ],
+        "title": "MemoryCandidate"
+      },
+      "NewEventRef": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "new",
+            "title": "Kind",
+            "default": "new"
+          },
+          "tempRef": {
+            "type": "string",
+            "title": "Tempref"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tempRef"
+        ],
+        "title": "NewEventRef"
+      },
+      "OpenEvent": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content",
+            "default": ""
+          },
+          "dueAt": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0,
+                "description": "Unix epoch milliseconds"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dueat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "OpenEvent"
+      },
+      "OpenEventOp": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "const": "open",
+            "title": "Operation",
+            "default": "open"
+          },
+          "tempRef": {
+            "type": "string",
+            "title": "Tempref"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "dueAt": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0,
+                "description": "Unix epoch milliseconds"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dueat"
+          },
+          "sourceSequence": {
+            "type": "integer",
+            "title": "Sourcesequence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tempRef",
+          "content",
+          "dueAt",
+          "sourceSequence"
+        ],
+        "title": "OpenEventOp"
+      },
       "OpeningScene": {
         "properties": {
           "messageId": {
@@ -1484,19 +2346,14 @@
         ],
         "title": "OpeningScene"
       },
-      "Usage": {
+      "Persona": {
         "properties": {
-          "inputTokens": {
-            "type": "integer",
-            "title": "Inputtokens",
-            "default": 0
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
           },
-          "outputTokens": {
-            "type": "integer",
-            "title": "Outputtokens",
-            "default": 0
-          },
-          "model": {
+          "age": {
             "anyOf": [
               {
                 "type": "string"
@@ -1505,12 +2362,298 @@
                 "type": "null"
               }
             ],
-            "title": "Model"
+            "title": "Age"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "relationshipNotes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relationshipnotes"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "Persona"
+      },
+      "RecentMessage": {
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "title": "Sequence"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "SCENE",
+              "USER",
+              "CHARACTER"
+            ],
+            "title": "Role"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sequence",
+          "role",
+          "content"
+        ],
+        "title": "RecentMessage"
+      },
+      "RelationshipDelta": {
+        "properties": {
+          "delta": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Delta"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "sourceSequence": {
+            "type": "integer",
+            "title": "Sourcesequence"
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "title": "Usage"
+        "required": [
+          "delta",
+          "reason",
+          "sourceSequence"
+        ],
+        "title": "RelationshipDelta"
+      },
+      "ReplyInput": {
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Requestid"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "REPLY",
+              "RETRY",
+              "REGENERATE"
+            ],
+            "title": "Purpose"
+          },
+          "character": {
+            "$ref": "#/components/schemas/CharacterSettings"
+          },
+          "persona": {
+            "$ref": "#/components/schemas/Persona"
+          },
+          "firstScene": {
+            "type": "string",
+            "title": "Firstscene",
+            "default": ""
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "recentMessages": {
+            "items": {
+              "$ref": "#/components/schemas/RecentMessage"
+            },
+            "type": "array",
+            "title": "Recentmessages"
+          },
+          "latestUserMessage": {
+            "type": "string",
+            "title": "Latestusermessage"
+          },
+          "memory": {
+            "$ref": "#/components/schemas/GenerationMaterials"
+          },
+          "now": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Now",
+            "description": "Unix epoch milliseconds"
+          },
+          "previousCandidates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Previouscandidates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "requestId",
+          "purpose",
+          "character",
+          "persona",
+          "latestUserMessage",
+          "now"
+        ],
+        "title": "ReplyInput"
+      },
+      "Scope": {
+        "properties": {
+          "chatRoomId": {
+            "type": "string",
+            "title": "Chatroomid"
+          },
+          "conversationCycle": {
+            "type": "string",
+            "title": "Conversationcycle"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chatRoomId",
+          "conversationCycle"
+        ],
+        "title": "Scope"
+      },
+      "SourceRange": {
+        "properties": {
+          "fromSequence": {
+            "type": "integer",
+            "title": "Fromsequence"
+          },
+          "toSequence": {
+            "type": "integer",
+            "title": "Tosequence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fromSequence",
+          "toSequence"
+        ],
+        "title": "SourceRange"
+      },
+      "SummarizeInput": {
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/Scope"
+          },
+          "previousSummary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previoussummary"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/SummaryMessage"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Messages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scope",
+          "messages"
+        ],
+        "title": "SummarizeInput"
+      },
+      "SummarizeResult": {
+        "properties": {
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "coveredToSequence": {
+            "type": "integer",
+            "title": "Coveredtosequence"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/app__v2__schemas__Usage"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "summary",
+          "coveredToSequence",
+          "usage"
+        ],
+        "title": "SummarizeResult"
+      },
+      "SummaryMessage": {
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "title": "Sequence"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "CHARACTER",
+              "SCENE"
+            ],
+            "title": "Role"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sequence",
+          "role",
+          "content"
+        ],
+        "title": "SummaryMessage"
       },
       "UserPersona": {
         "properties": {
@@ -1596,6 +2739,134 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "app__api__schemas__ErrorBody": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "retryable": {
+            "type": "boolean",
+            "title": "Retryable"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "retryable"
+        ],
+        "title": "ErrorBody"
+      },
+      "app__api__schemas__Usage": {
+        "properties": {
+          "inputTokens": {
+            "type": "integer",
+            "title": "Inputtokens",
+            "default": 0
+          },
+          "outputTokens": {
+            "type": "integer",
+            "title": "Outputtokens",
+            "default": 0
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Usage"
+      },
+      "app__v2__schemas__ErrorBody": {
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "AiTimeoutError",
+              "AiProviderError",
+              "AiContentBlockedError",
+              "AiInvalidInputError",
+              "AiUnauthorizedError"
+            ],
+            "title": "Error"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "title": "ErrorBody",
+        "description": "Body of every non-2xx response, and of the ``error`` line of a reply stream."
+      },
+      "app__v2__schemas__Usage": {
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "REPLY",
+              "RETRY",
+              "REGENERATE",
+              "MEMORY_EXTRACTION",
+              "SUMMARY",
+              "EMBEDDING"
+            ],
+            "title": "Purpose"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "inputTokens": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Inputtokens"
+          },
+          "outputTokens": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Outputtokens"
+          },
+          "cachedInputTokens": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Cachedinputtokens"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "purpose",
+          "provider",
+          "model",
+          "inputTokens",
+          "outputTokens",
+          "cachedInputTokens"
+        ],
+        "title": "Usage"
       }
     }
   }

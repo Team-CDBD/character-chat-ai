@@ -1,0 +1,18 @@
+{
+  "name": "@character-chat/ai-client",
+  "version": "2.0.0",
+  "description": "api-ai.md interfaces (ReplyGenerator, MemoryAnalyzer, Summarizer) backed by the ai-service HTTP contract v2",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "files": ["dist/src"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "tsc -p . && node --test dist/test/*.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^6.0.2"
+  }
+}

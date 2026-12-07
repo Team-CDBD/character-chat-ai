@@ -187,14 +187,16 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
 <header class="top">
   <div class="eyebrow">character-chat-ai · ai-service</div>
   <h1>캐릭터 챗 AI 구조도</h1>
+  <div class="note info"><b>2026-12-07 백엔드 명세 반영 · 계약 v2</b>: 백엔드가 보낸 api-ai.md에 맞춰 BE 연동은 <a href="#contract-v2">0장 계약 v2</a>(<code>/internal/ai/v2</code>, 상태 없음)로 합니다. 기억·관계·분석 기록은 백엔드가 갖고, AI는 재료를 받아 답변 스트림·기억 후보·요약과 사용량만 돌려줍니다. 1~8장은 v1 경로(Lifecycle 이벤트·Job 큐·AI DB) 기준이며 백엔드가 v2로 붙을 때까지 남겨 둔 이전 구조입니다. 상세 설계와 질문 목록: <code>ai-service/docs/be-contract-v2.md</code>.</div>
   <p class="lead">독립 AI 서비스가 어떤 서버로 나뉘고, 대화 한 턴이 어떤 순서로 처리되며, 아직 없는 BE가 무엇을 만들어 연동해야 하는지 실제 코드 기준으로 정리했습니다. 4장에서는 버튼을 눌러 서버별 처리 단계와 데이터가 바뀌는 모습을 따라갈 수 있습니다.</p>
   <div class="meta">
     <span>기준: <code>main</code> @ <code>018c7cc</code> (PR #5 · #6 · #9 머지 후)</span>
-    <span>작성: 2026-11-28 KST</span>
+    <span>작성: 2026-11-28 KST · 0장 추가 2026-12-07</span>
     <span>모델: 기본 Ollama Gemma 4 12B · 선택 OpenAI · Mock</span>
     <span>BE: 미구현 → Mock BE</span>
   </div>
   <nav class="toc" aria-label="목차">
+    <a href="#contract-v2">0. 계약 v2 (백엔드 명세)</a>
     <a href="#overview">1. 전체 구성</a>
     <a href="#servers">2. 서버별 역할</a>
     <a href="#diagrams">3. 플로우 다이어그램</a>
@@ -205,6 +207,80 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
     <a href="#be-requests">8. BE 개발 요청</a>
   </nav>
 </header>
+
+<section id="contract-v2">
+  <header>
+    <div class="eyebrow">0 · 계약 v2 (2026-12-07, 백엔드 명세 api-ai.md)</div>
+    <h2>상태는 백엔드가, AI는 재료를 받아 계산만 합니다</h2>
+    <p>백엔드 명세는 AI를 TypeScript 인터페이스(<code>ReplyGenerator</code>, <code>MemoryAnalyzer</code>, <code>Summarizer</code>)로 정의하고, 별도 서비스면 같은 값을 JSON HTTP로 옮기자고 제안합니다. AI 서버는 Python이라 별도 서비스로 두고, 같은 필드·epoch 밀리초 시각·오류 이름을 쓰는 <code>/internal/ai/v2</code> 경로와, 그 경로를 명세 인터페이스 모양으로 감싼 TypeScript 어댑터(<code>ai-service/clients/typescript</code>)를 함께 만들었습니다. 백엔드는 어댑터를 붙이면 인프로세스 구현과 같은 코드로 호출합니다.</p>
+  </header>
+  <figure class="diagram"><div class="diagram-scroll"><pre class="mermaid">flowchart LR
+    U[&quot;React FE&quot;] -- &quot;SSE delta · done · error&quot; --- BE
+    subgraph BE[&quot;제품 BE (TypeScript)&quot;]
+        CONV[&quot;conversation · 생성 조율&lt;br/&gt;권한 · 재료 조회 · 취소 · 기한&quot;]
+        MR[&quot;memory-relationship&lt;br/&gt;AnalysisRun · MemoryState&lt;br/&gt;후보 검증 · 저장&quot;]
+        AD[&quot;AI 어댑터&lt;br/&gt;@character-chat/ai-client&quot;]
+        BEDB[(&quot;BE DB&lt;br/&gt;memories · unfinished_events&lt;br/&gt;relationships …&quot;)]
+    end
+    subgraph AI[&quot;AI 서비스 (이 저장소)&quot;]
+        V2[&quot;/internal/ai/v2&lt;br/&gt;replies · memory-analyses · summaries&lt;br/&gt;상태 없음 · DB 미사용&quot;]
+        SAN[&quot;후보 정리&lt;br/&gt;규칙 위반 항목만 제거&quot;]
+        PA[&quot;Provider Adapter&lt;br/&gt;기한 · 서킷브레이커 · usage&quot;]
+    end
+    MP[&quot;모델 제공자&lt;br/&gt;Ollama · OpenAI · Mock&quot;]
+    CONV --&gt; AD
+    MR --&gt; AD
+    CONV &lt;--&gt; BEDB
+    MR &lt;--&gt; BEDB
+    AD -- &quot;HTTP JSON · NDJSON 스트림&lt;br/&gt;Bearer 토큰 · 연결 종료 = 취소&quot; --&gt; V2
+    V2 --&gt; SAN
+    V2 --&gt; PA
+    PA --&gt; MP</pre></div><figcaption>계약 v2 구성. AI는 요청 하나에 필요한 재료를 전부 받고, 끝나면 아무것도 남기지 않습니다.</figcaption></figure>
+  <figure class="diagram"><div class="diagram-scroll"><pre class="mermaid">sequenceDiagram
+    autonumber
+    participant FE as FE
+    participant BE as BE
+    participant AD as 어댑터
+    participant AI as AI /v2
+    participant M as 모델
+    FE->>BE: 메시지 전송
+    BE->>BE: 권한·현재 방 확인, 재료 조회 (forGeneration)
+    BE->>AD: generate(ReplyInput, signal)
+    AD->>AI: POST /replies
+    AI->>M: 스트리밍 호출 (첫 글자 30초 · 전체 120초)
+    M-->>AI: 토큰
+    AI-->>AD: {"type":"delta"} …
+    AD-->>BE: delta
+    BE-->>FE: SSE delta
+    AI-->>AD: {"type":"done", text, usage}
+    BE->>BE: done.text 저장, usage 기록
+    Note over BE,AI: 초기화·삭제·기한 초과 → signal.abort() → 연결 종료 → 모델 중단 → AbortError
+    BE->>AD: extract(AnalysisInput)
+    AD->>AI: POST /memory-analyses
+    AI->>M: JSON 추출 (짧은 말뿐이면 생략)
+    AI->>AI: 규칙 위반 항목 제거 · 날짜 → epoch ms · tempRef 재부여
+    AI-->>BE: {candidates, usage}
+    BE->>BE: 검증 → MemoryState 반영</pre></div><figcaption>한 턴의 v2 흐름. 기억 분석 시점(바로·몇 턴마다)은 백엔드가 정합니다.</figcaption></figure>
+  <div class="table-scroll"><table>
+    <thead><tr><th>TS 인터페이스</th><th>HTTP</th><th>응답</th><th>AI가 지키는 것</th></tr></thead>
+    <tbody>
+      <tr><td><code>ReplyGenerator.generate</code></td><td><code>POST /internal/ai/v2/replies</code></td><td>NDJSON: <code>delta</code>* → <code>done</code> 하나 (실패면 <code>error</code> 한 줄)</td><td>설정 우선, 관계 수치는 말투 지침으로만, 예산 초과 시 오래된 대화 → 낮은 중요도 기억 → 요약 앞부분 순으로 축소</td></tr>
+      <tr><td><code>MemoryAnalyzer.extract</code></td><td><code>POST /internal/ai/v2/memory-analyses</code></td><td><code>{candidates, usage}</code></td><td>BE가 묶음 전체를 버리지 않도록 kind·중요도·길이·순번·id·축·변화량·개수 규칙을 미리 적용</td></tr>
+      <tr><td><code>Summarizer.summarize</code></td><td><code>POST /internal/ai/v2/summaries</code></td><td><code>{summary, coveredToSequence, usage}</code></td><td>예산 안에 들어간 메시지까지만 요약하고 그 순번을 돌려줌</td></tr>
+    </tbody>
+  </table></div>
+  <div class="two">
+    <div class="card">
+      <h3>오류 이름</h3>
+      <p><code>AbortError</code>(BE 취소, 어댑터가 던짐) · <code>AiTimeoutError</code> 504 · <code>AiProviderError</code> 502 (서킷 열림 포함) · <code>AiContentBlockedError</code> 422 · 제안: <code>AiInvalidInputError</code> 422, <code>AiUnauthorizedError</code> 401. 본문은 <code>{"error": "&lt;이름&gt;", "message"}</code>.</p>
+    </div>
+    <div class="card">
+      <h3>v1에서 BE로 넘어간 일</h3>
+      <p>관련 기억 고르기(v1 하이브리드 검색), Regenerate 같은 재료 보장(v1 Context 스냅샷), 관계 수치 반영 규칙(v1 Reducer), 캐릭터 수정 후 충돌 기억 처리(v1 REVISION Job). 품질에 영향이 있어 백엔드와 공유가 필요합니다.</p>
+    </div>
+  </div>
+  <div class="note"><b>백엔드와 확인할 것 (기본값으로 구현함)</b>: v1 제거 여부 · <code>recentMessages</code>에 최신 사용자 말 포함 여부 · Regenerate 이전 후보 전달 · 분석 입력 <code>role</code>·<code>now</code> 추가 · 기억 정책 값(중요도 1~5, 200자, 개수 5·5·3) · 관계 축(trust·closeness·tension, 0~100, ±3) · 기한(30초·120초) · 어댑터 배포 방식 · 오류 이름 추가 · 시간대 · 임베딩 경로 필요 여부 · 요약 시점 · 차단 안내 문구. 전체 표는 <code>ai-service/docs/be-contract-v2.md</code> 9절.</div>
+</section>
 
 <section id="overview">
   <header>

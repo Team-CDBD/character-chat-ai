@@ -1,0 +1,81 @@
+{
+  "$defs": {
+    "Scope": {
+      "properties": {
+        "chatRoomId": {
+          "title": "Chatroomid",
+          "type": "string"
+        },
+        "conversationCycle": {
+          "title": "Conversationcycle",
+          "type": "string"
+        }
+      },
+      "required": [
+        "chatRoomId",
+        "conversationCycle"
+      ],
+      "title": "Scope",
+      "type": "object"
+    },
+    "SummaryMessage": {
+      "properties": {
+        "sequence": {
+          "title": "Sequence",
+          "type": "integer"
+        },
+        "role": {
+          "enum": [
+            "USER",
+            "CHARACTER",
+            "SCENE"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "content": {
+          "title": "Content",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sequence",
+        "role",
+        "content"
+      ],
+      "title": "SummaryMessage",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "scope": {
+      "$ref": "#/$defs/Scope"
+    },
+    "previousSummary": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Previoussummary"
+    },
+    "messages": {
+      "items": {
+        "$ref": "#/$defs/SummaryMessage"
+      },
+      "minItems": 1,
+      "title": "Messages",
+      "type": "array"
+    }
+  },
+  "required": [
+    "scope",
+    "messages"
+  ],
+  "title": "SummarizeInput",
+  "type": "object"
+}
