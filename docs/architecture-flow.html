@@ -336,6 +336,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
     <h2>실행 단위와 담당 코드</h2>
     <p>MVP 배포는 ai-api 컨테이너 1개, ai-worker 컨테이너 1개, 관리형 PostgreSQL입니다. 로컬은 <code>ai-service/infra/docker-compose.yml</code>이 db · migrate · api · worker를 띄우고, <code>--profile ollama</code>면 Ollama도 띄웁니다. 기본 공급자인 Ollama는 로컬 추론이라 생성·기억 슬롯이 1개씩이고 lease가 600초입니다(OpenAI·mock은 8 · 4 · 30초).</p>
   </header>
+  <div class="note info"><b>"루프"와 "슬롯"은 별도 워커가 아닙니다</b>: ai-worker는 프로세스 하나(<code>python -m app.workers.runner</code>)이고, 그 안에서 asyncio 태스크가 돕니다. <b>Lifecycle 루프</b> 태스크 1개, <b>생성 슬롯</b> 태스크 N개(기본 8, Ollama 1), <b>기억 슬롯</b> 태스크 M개(기본 4, Ollama 1), 유지보수 루프 1개(재색인·보존 정리·REVISION 재시도)입니다. 슬롯 하나는 <code>ai_job</code>에서 자기 종류의 Job을 하나씩 가져와(SKIP LOCKED) 실행하는 반복문이라, 슬롯 수가 그 종류의 동시 실행 수입니다. 생성과 기억 슬롯을 나눠 둔 것은 기억 처리가 몰려도 사용자가 기다리는 생성 자리를 뺏지 않기 위해서입니다. 모델 동시 호출 수는 이와 별도로 Provider Adapter의 세마포어(<code>AI_PROVIDER_MAX_CONCURRENCY</code>)가 제한합니다. 운영에서 늘릴 때는 같은 코드를 워커 프로세스 여러 개로 띄우면 됩니다. 계약 v2 경로(0장)는 워커를 쓰지 않고 ai-api 요청 안에서 바로 모델을 부릅니다.</div>
   <div class="grid-cards">
     <div class="card"><h3><span class="chip c-be">제품 BE</span><span class="pill mock">미구현</span></h3>
       <ul><li>인증, 메시지·후보 저장, 연속 전송 1차 차단</li><li>Outbox로 Lifecycle 이벤트 발행</li><li>생성 요청, SSE를 React로 중계</li><li>후보 선택·확정, Retry 판단, 일일 토큰 한도</li></ul>
