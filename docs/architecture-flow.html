@@ -190,10 +190,10 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
   <div class="note info"><b>2026-12-07 백엔드 명세 반영 · 계약 v2</b>: 백엔드가 보낸 api-ai.md에 맞춰 BE 연동은 <a href="#contract-v2">0장 계약 v2</a>(<code>/internal/ai/v2</code>, 상태 없음)로 합니다. 기억·관계·분석 기록은 백엔드가 갖고, AI는 재료를 받아 답변 스트림·기억 후보·요약과 사용량만 돌려줍니다. 1~8장은 v1 경로(Lifecycle 이벤트·Job 큐·AI DB) 기준이며 백엔드가 v2로 붙을 때까지 남겨 둔 이전 구조입니다. 상세 설계와 질문 목록: <code>ai-service/docs/be-contract-v2.md</code>.</div>
   <p class="lead">독립 AI 서비스가 어떤 서버로 나뉘고, 대화 한 턴이 어떤 순서로 처리되며, 아직 없는 BE가 무엇을 만들어 연동해야 하는지 실제 코드 기준으로 정리했습니다. 4장에서는 버튼을 눌러 서버별 처리 단계와 데이터가 바뀌는 모습을 따라갈 수 있습니다.</p>
   <div class="meta">
-    <span>기준: <code>main</code> @ <code>018c7cc</code> (PR #5 · #6 · #9 머지 후)</span>
-    <span>작성: 2026-11-28 KST · 0장 추가 2026-12-07</span>
+    <span>기준: <code>main</code> @ <code>753ffdd</code> (PR #5 · #6 · #9 · #11 머지 후) + PR #12 (계약 v2)</span>
+    <span>작성: 2026-11-28 KST · 개정 2026-12-07 (0장 계약 v2, PR #11 반영, 8장 v2 요청)</span>
     <span>모델: 기본 Ollama Gemma 4 12B · 선택 OpenAI · Mock</span>
-    <span>BE: 미구현 → Mock BE</span>
+    <span>BE: TypeScript, 명세 수령 (api-ai.md) · 연동 전</span>
   </div>
   <nav class="toc" aria-label="목차">
     <a href="#contract-v2">0. 계약 v2 (백엔드 명세)</a>
@@ -350,10 +350,10 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
       <ul><li>경계 검증, Context 2단계 대기</li><li>NEW · REGENERATE · RETRY 분기와 스냅샷</li><li>검색 + 게이트, 계층 예산 조립</li><li>스트리밍 + Output Policy, 결과 저장</li></ul>
       <div class="path"><code>app/dialogue/manager.py</code> · <code>knowledge/</code> · <code>understanding/</code></div></div>
     <div class="card"><h3><span class="chip c-mem">기억 슬롯</span><span class="pill ai">Ollama 1 · 그 외 4</span></h3>
-      <ul><li>Turn 순서대로 MEMORY Job 실행</li><li>Pre-filter, 추출, 근거 검증, Reducer</li><li>관계 Reducer, 미완료 사건, 임베딩, 요약</li><li>REVISION: 캐릭터 수정 후 충돌 기억만 숨김</li><li>BASELINE: 관계 초기값 한 번 추정</li><li>재색인 스윕 (60초, 워커 1대만)</li></ul>
+      <ul><li>Turn 순서대로 MEMORY Job 실행</li><li>Pre-filter, 추출, 근거 검증, Reducer</li><li>관계 Reducer, 미완료 사건, 임베딩, 요약</li><li>REVISION: 캐릭터 수정 후 충돌 기억만 숨김</li><li>BASELINE: 관계 초기값 한 번 추정</li><li>재색인 스윕 (60초, 워커 1대만)</li><li>보존 스윕: 24시간 지난 Context 스냅샷 삭제, 끝난 생성의 SSE 본문·요청 사본 정리 (최종 결과는 남김)</li></ul>
       <div class="path"><code>app/memory/</code> · <code>app/relationship/</code></div></div>
     <div class="card"><h3><span class="chip c-db">AI DB</span></h3>
-      <ul><li>PostgreSQL 16 + pgvector, Alembic 0001~0005</li><li>작업 큐 <code>ai_job</code>: SKIP LOCKED + lease + fencing</li><li>모든 대화 테이블이 tenant·owner·conversation·epoch 범위</li></ul>
+      <ul><li>PostgreSQL 16 + pgvector, Alembic 0001~0006</li><li>계약 v2 경로는 DB를 쓰지 않음</li><li>작업 큐 <code>ai_job</code>: SKIP LOCKED + lease + fencing</li><li>모든 대화 테이블이 tenant·owner·conversation·epoch 범위</li></ul>
       <div class="path"><code>app/persistence/</code></div></div>
     <div class="card"><h3><span class="chip c-llm">모델 Provider</span><span class="pill done">기본 Ollama</span></h3>
       <ul><li>stream_chat · complete_json · embed · count_tokens</li><li>기본 <code>ollama</code>: gemma4:12b(채팅·추출) + embeddinggemma, 동시 호출 1 · timeout 120초 · num_ctx 8192</li><li><code>openai</code>: gpt-4o-mini + text-embedding-3-small, 동시 8 · 30초</li><li><code>mock</code>: 오프라인 개발·테스트용</li><li>역할별 모델은 <code>AI_CHAT_MODEL</code> · <code>AI_EXTRACT_MODEL</code> · <code>AI_EMBEDDING_MODEL</code></li></ul>
@@ -481,7 +481,9 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
     E -- &quot;seq &gt; applied+1&quot; --&gt; E2[&quot;보류 (gap)&lt;br/&gt;앞 번호 올 때까지&quot;]
     E -- &quot;seq = applied+1&quot; --&gt; F[&quot;Applier 실행&quot;]
     F -- 성공 --&gt; G[&quot;cursor = seq&lt;br/&gt;APPLIED · 본문 삭제&quot;]
-    F -- 예외 --&gt; H[&quot;FAILED&lt;br/&gt;집계가 막힘&quot;]</pre></div><figcaption>빈 번호를 건너뛰지 않습니다. FAILED는 그 집계를 막으므로 BE가 고쳐서 다시 보내야 합니다.</figcaption></figure></div>
+    F -- 예외 --&gt; H[&quot;FAILED&lt;br/&gt;nextRetryAt 설정&quot;]
+    H -- &quot;백오프 5초×2ⁿ (최대 10분, 10회)&lt;br/&gt;또는 같은 eventId 재전송 시 즉시&quot; --&gt; F
+    H -- &quot;10회 소진&quot; --&gt; H2[&quot;FAILED · nextRetryAt 없음&lt;br/&gt;BE 재전송 대기&quot;]</pre></div><figcaption>빈 번호를 건너뛰지 않습니다. FAILED 이벤트는 AI가 백오프로 다시 적용하고(PR #11), 같은 eventId가 다시 오면 바로 재시도합니다. APPLIED 이벤트는 다시 적용하지 않습니다.</figcaption></figure></div>
     <div style="display:grid;gap:10px;min-width:0"><h3>3-6. 후보 이후 분기 (Regenerate · Retry · 이탈)</h3><figure class="diagram"><div class="diagram-scroll"><pre class="mermaid">flowchart TD
     C[&quot;completed: 후보 답변&quot;] --&gt; N[&quot;다음 메시지&lt;br/&gt;AnswerCommitted + NEW&quot;]
     C --&gt; RG[&quot;다시 생성&lt;br/&gt;REGENERATE + contextSnapshotId&quot;]
@@ -626,7 +628,8 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
   <ul class="check">
     <li><b>순번</b>: 집계(<code>aggregateType</code>, <code>aggregateId</code>)마다 1부터 빈틈없이 증가해야 합니다. 빈 번호가 있으면 뒤 이벤트는 RECEIVED로 계속 보류됩니다.</li>
     <li><b>재전송</b>: 실패하면 같은 <code>eventId</code>로 다시 보내면 됩니다. 같은 eventId는 같은 receiptId를 돌려주고, 같은 seq가 다른 eventId로 오면 중복으로 처리됩니다.</li>
-    <li><b>202 ≠ 반영</b>: 초기화·삭제처럼 완료를 알아야 하는 이벤트는 <code>GET /lifecycle-events/{receiptId}</code>로 APPLIED를 확인합니다. FAILED는 원인을 고쳐 같은 seq로 다시 보내야 그 대화가 풀립니다.</li>
+    <li><b>202 ≠ 반영</b>: 초기화·삭제처럼 완료를 알아야 하는 이벤트는 <code>GET /lifecycle-events/{receiptId}</code>로 APPLIED를 확인합니다. FAILED는 AI가 백오프(5초부터 두 배, 최대 10분, 10회)로 다시 적용하고, 같은 eventId를 다시 보내면 바로 재시도합니다. 10회를 넘기면 receipt의 <code>nextRetryAt</code>이 비고, 원인을 고쳐 다시 보내야 그 대화가 풀립니다.</li>
+    <li><b>초기화·삭제와 생성 접수 순서</b>: 생성 접수와 초기화·삭제는 대화 단위 잠금(<code>lock_conversation_scope</code>)으로 한 줄로 섭니다. 삭제된 대화의 메시지가 나중에 저장되는 일이 없습니다(PR #11).</li>
     <li><b>봉투 필드</b>: <code>schemaVersion "1.0"</code>, <code>eventId</code>, <code>tenantId</code>, <code>ownerId</code>, <code>aggregateType</code>, <code>aggregateId</code>, <code>aggregateSeq</code>, <code>occurredAt</code>, <code>type</code>, <code>payload</code>. 알 수 없는 필드는 422입니다.</li>
   </ul>
 
@@ -643,8 +646,8 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
       <tr><td><code>baseCommittedTurnSeq</code></td><td>마지막으로 확정한 Turn 번호</td><td>그 Turn이 Projection에 없으면 CONTEXT_NOT_READY</td></tr>
       <tr><td><code>characterRevision</code> · <code>personaRevision</code></td><td>현재 설정 revision</td><td>그 revision의 CharacterRevisionChanged를 먼저 보내야 함</td></tr>
       <tr><td><code>userMessage</code></td><td>{id, text ≤ 4000자, sentAt}</td><td>sentAt이 Context의 "지금" 시각이 됨</td></tr>
-      <tr><td><code>timezone</code></td><td>사용자 시간대 (기본 Asia/Seoul)</td><td>"오늘 면접" 같은 날짜 해석에 쓰임</td></tr>
-      <tr><td><code>deadlineAt</code></td><td>사용자가 기다릴 수 있는 한계 시각</td><td>지나면 시작 전 CONTEXT_NOT_READY, 모델 재시도도 멈춤</td></tr>
+      <tr><td><code>timezone</code></td><td>사용자 시간대 (기본 Asia/Seoul)</td><td>"오늘 면접" 같은 날짜 해석에 쓰임. 모르는 시간대, UTC 오프셋 없는 시각은 422</td></tr>
+      <tr><td><code>deadlineAt</code></td><td>사용자가 기다릴 수 있는 한계 시각</td><td>하나의 기한이 Context 대기·모델 슬롯 대기·임베딩·스트리밍·최종 저장까지 덮음. 지나면 모델 호출을 취소(슬롯 반환)하고 시도는 한 번만 실패로 끝남</td></tr>
       <tr><td><code>generationPolicyVersion</code> · <code>traceId</code></td><td>chat-v1 / 추적 id</td><td>traceId는 멱등 해시에서 제외</td></tr>
     </tbody>
   </table></div>
@@ -690,7 +693,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
     </tbody>
   </table></div>
   <div class="note"><b>계약에 아직 없는 것</b>: 생성 취소 API(구독 종료는 취소가 아님), 기억 조회·편집 API(MVP 범위 밖), 사용량 조회 API. 필요하면 v1에 추가하거나 v2로 엽니다.</div>
-  <div class="note info"><b>최근 반영된 변경</b>: PR #5(FAILED 이벤트 본문 보존, 임베딩 실패 비치명화, subject 정규화, Inbox 인덱스)와 PR #9(충돌 기억만 숨김, 정확한 토큰 수, 임베딩 재색인, 튜닝 값 <code>ai-service/docs/tuning.md</code>, Docker 빌드 검증)가 main에 들어갔습니다. 계약 형식은 바뀌지 않았고, BE가 알아야 할 변경은 NEW + contextSnapshotId가 422라는 점과 FAILED 영수증 본문이 남는다는 점입니다.</div>
+  <div class="note info"><b>최근 반영된 변경</b>: PR #11(생성 접수와 초기화·삭제를 대화 단위 잠금으로 직렬화, <code>deadlineAt</code> 하나로 슬롯 대기~저장까지 제한, FAILED Lifecycle 이벤트 백오프 재시도, 시간대·오프셋 없는 시각 422, 24시간 보존 스윕, 마이그레이션 0006). 그 전에 PR #5(FAILED 이벤트 본문 보존, 임베딩 실패 비치명화, subject 정규화, Inbox 인덱스)와 PR #9(충돌 기억만 숨김, 정확한 토큰 수, 임베딩 재색인, 튜닝 값 <code>ai-service/docs/tuning.md</code>, Docker 빌드 검증)가 main에 들어갔습니다. 계약 형식은 바뀌지 않았고, BE가 알아야 할 변경은 NEW + contextSnapshotId가 422라는 점과 FAILED 영수증 본문이 남는다는 점입니다.</div>
   <div class="note"><b>남은 주의점 (문서화만 된 상태)</b>: ① 임베딩 버전은 모델 이름으로만 구분해서, 같은 이름으로 모델 내용이 바뀌면 재색인이 안 됩니다(태그를 바꿔야 함). ② 배포 중 워커마다 <code>AI_EMBEDDING_MODEL</code>이 다르면 서로의 벡터를 번갈아 다시 만듭니다. ③ 캐릭터 카드를 고칠 때마다 활성 대화당 기억 40개당 모델 1회 호출 비용이 들고, 기억 처리가 잠시 밀릴 수 있습니다.</div>
 </section>
 
@@ -753,7 +756,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
     revocation {
         string scope &quot;EPOCH CONVERSATION CHARACTER&quot;
         string target_id
-    }</pre></div><figcaption>핵심 컬럼만 표시. 전체는 app/persistence/models.py와 마이그레이션 0001~0005.</figcaption></figure>
+    }</pre></div><figcaption>핵심 컬럼만 표시. 전체는 app/persistence/models.py와 마이그레이션 0001~0006.</figcaption></figure>
   <div class="table-scroll"><table>
     <thead><tr><th>구분</th><th>테이블</th><th>초기화·삭제 시</th></tr></thead>
     <tbody>
@@ -770,25 +773,39 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
   <header>
     <div class="eyebrow">8 · BE 개발 요청</div>
     <h2>BE에 요청할 개발 항목</h2>
+    <p><b>계약 v2 기준 (2026-12-07)</b>: 백엔드 명세대로 붙이면 아래 V2 항목만 하면 됩니다. 그 아래 BE-01~14 표는 v1 경로 기준이며, v1을 걷어내기로 하면(질문 Q1) 필요 없습니다.</p>
+  </header>
+  <div class="table-scroll"><table class="req">
+    <thead><tr><th>ID</th><th>우선순위</th><th>항목</th><th>계약</th><th>해야 할 일</th><th>완료 기준</th></tr></thead>
+    <tbody>
+      <tr><td><b>V2-01</b></td><td><span class="pill p0">P0</span></td><td><b>어댑터와 서비스 인증</b></td><td><code>ai-service/clients/typescript</code></td><td><ul><li><code>createAiClient({ baseUrl, token })</code>. 토큰은 <code>AI_SERVICE_TOKENS</code>와 같은 비밀값</li><li>AI 서비스는 내부망에만 노출</li></ul></td><td><code>GET /internal/ai/v2/health</code> 200, 토큰 없이 <code>AiUnauthorizedError</code></td></tr>
+      <tr><td><b>V2-02</b></td><td><span class="pill p0">P0</span></td><td><b>답변 생성 연결</b></td><td><code>ReplyGenerator.generate</code></td><td><ul><li>권한·현재 방 확인 후 재료(<code>ReplyInput</code>)를 채워 호출. 시각은 epoch ms</li><li><code>delta</code>는 FE SSE로 중계, <code>done.text</code>를 저장, <code>usage</code> 기록</li><li>초기화·삭제·전체 기한 초과 때 <code>signal.abort()</code>. FE 이탈로는 취소하지 않음</li><li>오류는 이름으로 구분해 메시지 FAILED</li></ul></td><td>FE에서 한 턴이 스트리밍되고 Retry가 FAILED에만 보임</td></tr>
+      <tr><td><b>V2-03</b></td><td><span class="pill p0">P0</span></td><td><b>기억 분석 연결</b></td><td><code>MemoryAnalyzer.extract</code></td><td><ul><li><code>FakeMemoryAnalyzer</code> 자리에 <code>ai.memoryAnalyzer</code></li><li>가능하면 <code>messages[].role</code>과 <code>now</code>를 함께 보냄 (제안 필드)</li></ul></td><td>면접 일정 대화 후 SCHEDULE 기억과 OPEN 사건이 저장됨</td></tr>
+      <tr><td><b>V2-04</b></td><td><span class="pill p1">P1</span></td><td><b>요약 연결</b></td><td><code>Summarizer.summarize</code></td><td><ul><li>소유·갱신 시점을 정한 뒤 호출. <code>coveredToSequence</code> 다음부터 다음 호출에 보냄</li></ul></td><td>긴 대화에서 <code>summary</code>가 <code>ReplyInput</code>에 들어감</td></tr>
+      <tr><td><b>V2-05</b></td><td><span class="pill p1">P1</span></td><td><b>정책 값과 질문 답변</b></td><td><code>ai-service/docs/be-contract-v2.md</code> 9절</td><td><ul><li>Q1~Q15 답변. 기억 정책 값·관계 축·기한을 AI의 <code>AI_CONTRACT__*</code>와 맞춤</li></ul></td><td>BE 검증에서 AI 후보 묶음이 거절되지 않음</td></tr>
+    </tbody>
+  </table></div>
+  <header>
+    <h3>v1 경로 기준 항목 (BE-01~14)</h3>
     <p>6장 연동 가이드와 코드(<code>app/api/routes.py</code>, <code>schemas.py</code>, <code>config.py</code>, <code>dialogue/manager.py</code>)를 기준으로 BE가 만들어야 할 것을 항목별로 묶었습니다. P0 7개가 끝나면 실제 대화 한 턴이 BE를 거쳐 돌아가고, P1 5개로 기능이 완성되며, P2 2개는 결정과 운영 설정입니다. 아래 텍스트 버전을 복사해 그대로 전달할 수 있습니다.</p>
   </header>
   <div class="table-scroll"><table class="req">
     <thead><tr><th>ID</th><th>우선순위</th><th>항목</th><th>계약 / 엔드포인트</th><th>해야 할 일</th><th>완료 기준</th></tr></thead>
     <tbody>
       <tr><td><b>BE-01</b></td><td><span class="pill p0">P0</span></td><td><b>서비스 인증과 내부망 호출</b></td><td>모든 <code>/internal/ai/v1/*</code></td><td><ul><li>모든 요청에 <code>Authorization: Bearer &lt;토큰&gt;</code>. 토큰은 환경별 비밀값으로 AI와 공유 (<code>AI_SERVICE_TOKENS</code>에 여러 개 두면 무중단 교체)</li><li>AI 서비스는 내부망에만 노출. 브라우저가 직접 호출하지 않고 BE만 호출</li></ul></td><td>토큰 없이 401, 올바른 토큰으로 202</td></tr>
-      <tr><td><b>BE-02</b></td><td><span class="pill p0">P0</span></td><td><b>Lifecycle Outbox 발행기</b></td><td><code>POST /lifecycle-events</code> · <code>GET /lifecycle-events/{receiptId}</code></td><td><ul><li>대화 생성·메시지 확정·설정 수정·초기화·삭제 트랜잭션 안에서 Outbox 행을 함께 저장하고 발행기가 보냄 (이벤트 5종, 6-1 표)</li><li>집계(<code>CONVERSATION/{conversationId}</code>, <code>CHARACTER/{characterId}</code>)마다 <code>aggregateSeq</code>를 1부터 빈틈없이 증가. 빈 번호가 있으면 AI가 뒤 이벤트를 보류</li><li>전송 실패 시 같은 <code>eventId</code>로 재전송. 202는 접수일 뿐이므로 완료가 필요한 이벤트는 receipt가 APPLIED인지 확인</li><li>receipt가 FAILED면 원인을 고쳐 같은 seq로 다시 보내야 그 대화가 풀림. 알 수 없는 필드는 422</li></ul></td><td><code>contracts/fixtures</code> 계약 테스트 통과, 재전송해도 같은 receiptId, gap 없이 APPLIED</td></tr>
+      <tr><td><b>BE-02</b></td><td><span class="pill p0">P0</span></td><td><b>Lifecycle Outbox 발행기</b></td><td><code>POST /lifecycle-events</code> · <code>GET /lifecycle-events/{receiptId}</code></td><td><ul><li>대화 생성·메시지 확정·설정 수정·초기화·삭제 트랜잭션 안에서 Outbox 행을 함께 저장하고 발행기가 보냄 (이벤트 5종, 6-1 표)</li><li>집계(<code>CONVERSATION/{conversationId}</code>, <code>CHARACTER/{characterId}</code>)마다 <code>aggregateSeq</code>를 1부터 빈틈없이 증가. 빈 번호가 있으면 AI가 뒤 이벤트를 보류</li><li>전송 실패 시 같은 <code>eventId</code>로 재전송. 202는 접수일 뿐이므로 완료가 필요한 이벤트는 receipt가 APPLIED인지 확인</li><li>receipt가 FAILED면 AI가 백오프로 최대 10회 다시 적용. 같은 eventId 재전송은 즉시 재시도. 소진(nextRetryAt 없음)되면 원인을 고쳐 다시 보내야 그 대화가 풀림. 알 수 없는 필드는 422</li></ul></td><td><code>contracts/fixtures</code> 계약 테스트 통과, 재전송해도 같은 receiptId, gap 없이 APPLIED</td></tr>
       <tr><td><b>BE-03</b></td><td><span class="pill p0">P0</span></td><td><b>생성 요청 클라이언트</b></td><td><code>POST /generations</code></td><td><ul><li>대화를 만들 때 ConversationOpened(캐릭터·Persona 전체 사본, openingScene)를 생성 요청보다 먼저 발행. 안 하면 404 CONVERSATION_NOT_REGISTERED</li><li>요청 필드는 6-2 표 기준. <code>requiredLifecycleSeq</code> = 그 대화에 마지막으로 발행한 aggregateSeq, <code>baseCommittedTurnSeq</code> = 마지막 확정 Turn</li><li><code>attemptId</code>는 시도마다 새 값, 네트워크 재시도에는 같은 값 (같은 값 + 다른 본문은 409 IDEMPOTENCY_CONFLICT)</li><li>대화당 진행 중인 생성은 1개. 사용자의 연속 전송을 BE에서 먼저 막고, 남는 경우 409 ACTIVE_GENERATION_EXISTS를 대기 안내로 처리</li><li>409 EPOCH_REVOKED면 현재 epoch로 갱신</li></ul></td><td>202로 aiJobId를 받아 저장, 409·404·422가 각각 의도한 처리로 이어짐</td></tr>
       <tr><td><b>BE-04</b></td><td><span class="pill p0">P0</span></td><td><b>SSE 중계</b></td><td><code>GET /generations/{aiJobId}/events</code> · <code>GET /generations/{aiJobId}</code></td><td><ul><li>AI SSE(accepted · delta · completed · failed)를 사용자 클라이언트로 중계</li><li>끊기면 <code>Last-Event-ID</code>로 재접속하거나 결과 조회 API로 받기. 구독을 끊어도 생성은 취소되지 않음</li><li>프록시·로드밸런서 읽기 timeout은 keepalive 간격(15초)보다 길게</li></ul></td><td>중간에 끊었다 다시 붙어도 이어서 받고, 최종 텍스트가 결과 조회와 같음</td></tr>
       <tr><td><b>BE-05</b></td><td><span class="pill p0">P0</span></td><td><b>후보 저장·선택·확정</b></td><td>SSE <code>completed</code> → <code>AnswerCommitted</code></td><td><ul><li>completed의 <code>responseId</code>, <code>text</code>, <code>usage</code>, <code>contextSnapshotId</code>를 후보로 저장 (확정 전에는 AI 기억에 반영되지 않음)</li><li>사용자가 다음 메시지를 보낼 때 선택된 후보로 AnswerCommitted(turnSeq, userMessage, assistantMessage.responseId) 발행</li><li>이번 AnswerCommitted의 seq를 다음 생성 요청의 <code>requiredLifecycleSeq</code>로 넣기</li></ul></td><td>3턴 대화 후 상태 조회의 memoryThroughTurnSeq가 확정 Turn까지 올라감</td></tr>
       <tr><td><b>BE-06</b></td><td><span class="pill p0">P0</span></td><td><b>입력 길이 제한</b></td><td>요청 스키마 (<code>schemas.py</code>)</td><td><ul><li>캐릭터 이름 50 · 소개 300 · 성격 1000 · 말투 1000 · 배경 1500 · 사용자와의 관계 1000 · 기타 1500자</li><li>Persona 이름 50 · 나이 20 · 직업 50 · 설명 1000자, 첫 장면 서술 2000 · 첫 대사 1000자</li><li>사용자 메시지 4000자, 확정 답변 8000자. 넘으면 422. 길이 안이라도 설정 전체가 모델 예산을 넘으면 생성이 BUDGET_EXCEEDED로 실패</li><li>같은 제한을 BE 입력 화면과 API에도 걸기</li></ul></td><td>BE에서 저장 시점에 막혀 AI에서 422가 나지 않음</td></tr>
-      <tr><td><b>BE-07</b></td><td><span class="pill p0">P0</span></td><td><b><code>deadlineAt</code> 값 정하기</b></td><td><code>POST /generations</code>의 <code>deadlineAt</code></td><td><ul><li>AI는 Context 대기 최대 10초, 모델 호출 1회 최대 120초(Ollama) 또는 30초(OpenAI·mock), 실패 시 1회 재시도</li><li>Ollama는 생성 슬롯이 1개라 앞 요청이 있으면 더 기다림. 제안: Ollama는 <code>sentAt</code> + 3~5분, OpenAI는 + 60~90초</li><li>deadline이 지나면 시작 전에는 CONTEXT_NOT_READY, 재시도도 멈춤</li></ul></td><td>로컬 Ollama로 연속 3턴을 보내도 deadline 때문에 실패하지 않음</td></tr>
+      <tr><td><b>BE-07</b></td><td><span class="pill p0">P0</span></td><td><b><code>deadlineAt</code> 값 정하기</b></td><td><code>POST /generations</code>의 <code>deadlineAt</code></td><td><ul><li>AI는 Context 대기 최대 10초, 모델 호출 1회 최대 120초(Ollama) 또는 30초(OpenAI·mock), 실패 시 1회 재시도</li><li>Ollama는 생성 슬롯이 1개라 앞 요청이 있으면 더 기다림. 제안: Ollama는 <code>sentAt</code> + 3~5분, OpenAI는 + 60~90초</li><li>deadline 하나가 Context 대기부터 최종 저장까지 덮음. 지나면 모델 호출을 취소하고 한 번만 실패로 끝남</li></ul></td><td>로컬 Ollama로 연속 3턴을 보내도 deadline 때문에 실패하지 않음</td></tr>
       <tr><td><b>BE-08</b></td><td><span class="pill p1">P1</span></td><td><b>Regenerate · Retry</b></td><td><code>POST /generations</code> (<code>mode</code>)</td><td><ul><li>Regenerate: <code>mode=REGENERATE</code> + 직전 completed의 <code>contextSnapshotId</code> + 새 attemptId·responseId. 스냅샷은 24시간 뒤 만료(SNAPSHOT_EXPIRED)</li><li>Retry: failed의 <code>retryable=true</code>일 때만 <code>mode=RETRY</code> + 새 attemptId. false(POLICY_BLOCKED · BUDGET_EXCEEDED · SNAPSHOT_EXPIRED · REVOKED)는 같은 입력으로 재시도 금지</li><li>NEW에 contextSnapshotId를 넣으면 422</li></ul></td><td>다시 생성한 후보 중 하나를 골라 확정할 수 있고, 재시도 불가 오류는 안내로 끝남</td></tr>
       <tr><td><b>BE-09</b></td><td><span class="pill p1">P1</span></td><td><b>캐릭터·Persona 수정 반영</b></td><td><code>CharacterRevisionChanged</code></td><td><ul><li>카드나 Persona를 고치면 그 캐릭터의 대화마다 이벤트 발행 (카드·Persona 전체 사본, 새 revision 두 개)</li><li>이후 생성 요청에는 새 <code>characterRevision</code> · <code>personaRevision</code>. 이벤트보다 요청이 먼저 가면 CONTEXT_NOT_READY</li><li>AI는 수정 후 바뀐 설정과 모순되는 기억만 숨김. 대화마다 모델 호출이 생기므로 연속 저장은 묶어서 보내는 편이 좋음</li></ul></td><td>수정 직후 다음 답변부터 새 설정이 적용됨</td></tr>
       <tr><td><b>BE-10</b></td><td><span class="pill p1">P1</span></td><td><b>초기화 · 캐릭터 삭제</b></td><td><code>ConversationReset</code> · <code>CharacterDeleted</code> + receipt</td><td><ul><li>BE에서 먼저 사용자 접근을 막고 이벤트 발행 (초기화는 oldEpoch, newEpoch = old + 1)</li><li>receipt가 APPLIED가 될 때까지 추적. 그 전까지 새 epoch 생성 요청은 대기하거나 CONTEXT_NOT_READY</li><li>삭제 후 같은 대화 id로 온 요청은 AI가 차단표식으로 막음</li></ul></td><td>초기화 후 이전 대화 내용이 답변에 나오지 않음, 삭제 receipt APPLIED</td></tr>
       <tr><td><b>BE-11</b></td><td><span class="pill p1">P1</span></td><td><b>사용자 일일 토큰 한도</b></td><td>BE 원장 (AI에는 한도 API 없음)</td><td><ul><li>completed의 <code>usage</code>로 BE 원장에 누적, 생성 요청 전에 한도 검사</li><li>AI는 <code>usage_ledger</code>에 기억 추출·요약 등 용도별 사용량을 기록하지만 조회 API는 아직 없음. 필요하면 BE-13에서 요청</li></ul></td><td>한도를 넘으면 AI 호출 전에 BE가 막음</td></tr>
       <tr><td><b>BE-12</b></td><td><span class="pill p1">P1</span></td><td><b>임시 가정 5개 합의</b></td><td>6-5 표</td><td><ul><li>집계별 순번 방식, CharacterRevisionChanged를 대화 단위로 보내는 것, 초기화 때 Opened를 다시 보내지 않는 것, 오류 코드·retryable 해석, 토큰 한도 소유를 BE와 확정</li><li>다르게 정하면 AI 쪽 코드와 계약을 같이 고쳐야 함</li></ul></td><td>5개 모두 합의 기록이 남음</td></tr>
       <tr><td><b>BE-13</b></td><td><span class="pill p2">P2</span></td><td><b>계약에 없는 기능 필요 여부 결정</b></td><td>v1 추가 또는 v2</td><td><ul><li>생성 취소 API (지금은 구독 종료가 취소가 아님)</li><li>기억 조회·편집 API (MVP 범위 밖)</li><li>사용량 조회 API</li></ul></td><td>필요한 항목과 시점이 정해짐</td></tr>
-      <tr><td><b>BE-14</b></td><td><span class="pill p2">P2</span></td><td><b>배포·운영 설정 (배포 담당 확인)</b></td><td>AI DB, 진단 API</td><td><ul><li>배포 때 ai-api·ai-worker보다 먼저 <code>alembic upgrade head</code> 실행 (로컬 Compose는 migrate 서비스가 함). 이미 있는 DB에는 0003(Inbox 인덱스)·0004(기억 충돌 점검)·0005(재색인 백오프)가 새로 적용됨</li><li>운영 확인용 <code>GET /conversations/{id}/state?tenantId=&amp;epoch=</code>: 반영된 seq, 기억·임베딩 처리 Turn, revision만 보여 줌 (기억 내용은 안 보임)</li></ul></td><td>배포 스크립트에 마이그레이션 단계가 있음, 상태 조회로 처리 진행을 볼 수 있음</td></tr>
+      <tr><td><b>BE-14</b></td><td><span class="pill p2">P2</span></td><td><b>배포·운영 설정 (배포 담당 확인)</b></td><td>AI DB, 진단 API</td><td><ul><li>배포 때 ai-api·ai-worker보다 먼저 <code>alembic upgrade head</code> 실행 (로컬 Compose는 migrate 서비스가 함). 이미 있는 DB에는 0003(Inbox 인덱스)·0004(기억 충돌 점검)·0005(재색인 백오프)·0006(Lifecycle 재시도·보존)이 새로 적용됨</li><li>운영 확인용 <code>GET /conversations/{id}/state?tenantId=&amp;epoch=</code>: 반영된 seq, 기억·임베딩 처리 Turn, revision만 보여 줌 (기억 내용은 안 보임)</li></ul></td><td>배포 스크립트에 마이그레이션 단계가 있음, 상태 조회로 처리 진행을 볼 수 있음</td></tr>
     </tbody>
   </table></div>
   <div class="note info"><b>권장 순서</b>: BE-01 → BE-02(ConversationOpened부터) → BE-03 → BE-04 → BE-05 순으로 붙이면 한 턴이 끝까지 돕니다. BE-06·BE-07은 BE-03과 같이 정하면 됩니다. 로컬에서는 <code>docker compose -f ai-service/infra/docker-compose.yml up</code>으로 AI를 띄우고, 빠른 반복에는 <code>AI_PROVIDER=mock</code>을 쓰면 됩니다.</div>
@@ -811,7 +828,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
 - 대화 생성·메시지 확정·설정 수정·초기화·삭제 트랜잭션 안에서 Outbox 행을 함께 저장하고 발행기가 보냄 (이벤트 5종, 6-1 표)
 - 집계(`CONVERSATION/{conversationId}`, `CHARACTER/{characterId}`)마다 `aggregateSeq`를 1부터 빈틈없이 증가. 빈 번호가 있으면 AI가 뒤 이벤트를 보류
 - 전송 실패 시 같은 `eventId`로 재전송. 202는 접수일 뿐이므로 완료가 필요한 이벤트는 receipt가 APPLIED인지 확인
-- receipt가 FAILED면 원인을 고쳐 같은 seq로 다시 보내야 그 대화가 풀림. 알 수 없는 필드는 422
+- receipt가 FAILED면 AI가 백오프로 최대 10회 다시 적용. 같은 eventId 재전송은 즉시 재시도. 소진(nextRetryAt 없음)되면 원인을 고쳐 다시 보내야 그 대화가 풀림. 알 수 없는 필드는 422
 - 완료 기준: `contracts/fixtures` 계약 테스트 통과, 재전송해도 같은 receiptId, gap 없이 APPLIED
 
 ## BE-03 [P0] 생성 요청 클라이언트
@@ -849,7 +866,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
 - 계약/엔드포인트: `POST /generations`의 `deadlineAt`
 - AI는 Context 대기 최대 10초, 모델 호출 1회 최대 120초(Ollama) 또는 30초(OpenAI·mock), 실패 시 1회 재시도
 - Ollama는 생성 슬롯이 1개라 앞 요청이 있으면 더 기다림. 제안: Ollama는 `sentAt` + 3~5분, OpenAI는 + 60~90초
-- deadline이 지나면 시작 전에는 CONTEXT_NOT_READY, 재시도도 멈춤
+- deadline 하나가 Context 대기부터 최종 저장까지 덮음. 지나면 모델 호출을 취소하고 한 번만 실패로 끝남
 - 완료 기준: 로컬 Ollama로 연속 3턴을 보내도 deadline 때문에 실패하지 않음
 
 ## BE-08 [P1] Regenerate · Retry
@@ -894,7 +911,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
 
 ## BE-14 [P2] 배포·운영 설정 (배포 담당 확인)
 - 계약/엔드포인트: AI DB, 진단 API
-- 배포 때 ai-api·ai-worker보다 먼저 `alembic upgrade head` 실행 (로컬 Compose는 migrate 서비스가 함). 이미 있는 DB에는 0003(Inbox 인덱스)·0004(기억 충돌 점검)·0005(재색인 백오프)가 새로 적용됨
+- 배포 때 ai-api·ai-worker보다 먼저 `alembic upgrade head` 실행 (로컬 Compose는 migrate 서비스가 함). 이미 있는 DB에는 0003(Inbox 인덱스)·0004(기억 충돌 점검)·0005(재색인 백오프)·0006(Lifecycle 재시도·보존)이 새로 적용됨
 - 운영 확인용 `GET /conversations/{id}/state?tenantId=&amp;epoch=`: 반영된 seq, 기억·임베딩 처리 Turn, revision만 보여 줌 (기억 내용은 안 보임)
 - 완료 기준: 배포 스크립트에 마이그레이션 단계가 있음, 상태 조회로 처리 진행을 볼 수 있음
 </pre>
