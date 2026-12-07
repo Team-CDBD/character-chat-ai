@@ -439,8 +439,11 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
     R -- 아니오 --&gt; I
     G -- NEW --&gt; I[&quot;정규화 · 질의 힌트 · 질의 임베딩&quot;]
     I --&gt; J[&quot;검색 + 게이트 0.25&lt;br/&gt;미완료 사건 선택&quot;]
-    J --&gt; J2{&quot;예산 7,260 안?&quot;}
-    J2 -- &quot;줄여도 초과&quot; --&gt; F5[&quot;FAILED BUDGET_EXCEEDED&quot;]
+    J --&gt; J1[&quot;프롬프트 조립&lt;br/&gt;8개 계층 → 입력 토큰 세기&quot;]
+    J1 --&gt; J2{&quot;입력이 7,260토큰 이하?&lt;br/&gt;(아래 3-3-1)&quot;}
+    J2 -- &quot;넘음&quot; --&gt; JT[&quot;줄이기&lt;br/&gt;기억 → 요약 앞부분 → 오래된 턴&quot;]
+    JT --&gt; J2
+    JT -- &quot;더 줄일 게 없는데도 넘음&quot; --&gt; F5[&quot;FAILED BUDGET_EXCEEDED&lt;br/&gt;(설정·메시지 자체가 너무 김)&quot;]
     J2 -- 예 --&gt; J3[&quot;context_snapshot 저장&quot;]
     J3 --&gt; K[&quot;stream_chat&quot;]
     K -- &quot;시작 전 오류&quot; --&gt; K2{&quot;한 번 더&lt;br/&gt;(deadline 안)&quot;}
@@ -450,6 +453,23 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
     K --&gt; L[&quot;문장 단위 검사 → delta&quot;]
     L -- &quot;빈 답변&quot; --&gt; F7[&quot;FAILED POLICY_BLOCKED&quot;]
     L --&gt; N[&quot;completed + usage_ledger&lt;br/&gt;COMPLETED&quot;]</pre></div><figcaption>manager.py::run_attempt 한 번의 흐름. 자율 Agent 루프 없이 순서가 고정되어 있습니다.</figcaption></figure>
+  <h3 id="context-budget">3-3-1. "7,260" = 모델에 넣는 입력 프롬프트의 토큰 상한</h3>
+  <p>모델(기본 Ollama Gemma 4 12B)은 한 번에 <b>8,192토큰</b>까지만 읽고 씁니다(<code>AI_OLLAMA_NUM_CTX</code>). 그 안에 답변 출력 600토큰과 채팅 템플릿 표시(메시지당 6토큰 정도)가 들어가야 하므로, 프롬프트로 넣는 내용은 <b>7,260토큰</b>까지로 정했습니다. 이 7,260은 아래 8개 계층의 예산을 더한 값이고(<code>app/tuning.py</code> <code>DEFAULT_BUDGETS</code>), 서버가 시작할 때 "입력 + 출력 + 템플릿 &gt; 8,192"이면 실행을 거부합니다.</p>
+  <figure class="diagram">
+    <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px"><span>입력 예산 7,260 (고정 2,000 + 가변 5,260)</span><span>모델 문맥 8,192</span></div>
+    <div style="display:flex;width:100%;border:1px solid #d6dfea;border-radius:6px;overflow:hidden;min-height:46px"><div title="① 정책 400토큰" style="flex:400 0 0;background:#c9d6ea;color:#14283f;padding:6px 4px;font-size:12px;line-height:1.3;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-right:1px solid #fff">① 정책<br><b>400</b></div><div title="② 캐릭터 1,200토큰" style="flex:1200 0 0;background:#a9c0e3;color:#14283f;padding:6px 4px;font-size:12px;line-height:1.3;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-right:1px solid #fff">② 캐릭터<br><b>1,200</b></div><div title="③ Persona 400토큰" style="flex:400 0 0;background:#c9d6ea;color:#14283f;padding:6px 4px;font-size:12px;line-height:1.3;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-right:1px solid #fff">③ Persona<br><b>400</b></div><div title="④ 관계·사건 500토큰" style="flex:500 0 0;background:#f3d9a6;color:#14283f;padding:6px 4px;font-size:12px;line-height:1.3;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-right:1px solid #fff">④ 관계·사건<br><b>500</b></div><div title="⑤ 기억 900토큰" style="flex:900 0 0;background:#f0c27b;color:#14283f;padding:6px 4px;font-size:12px;line-height:1.3;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-right:1px solid #fff">⑤ 기억<br><b>900</b></div><div title="⑥ 요약 800토큰" style="flex:800 0 0;background:#f3d9a6;color:#14283f;padding:6px 4px;font-size:12px;line-height:1.3;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-right:1px solid #fff">⑥ 요약<br><b>800</b></div><div title="⑦ 시각 60토큰" style="flex:60 0 0;background:#f0c27b;border-right:1px solid #fff"></div><div title="⑧ 최근 대화 + 이번 메시지 3,000토큰" style="flex:3000 0 0;background:#f6e3bd;color:#14283f;padding:6px 4px;font-size:12px;line-height:1.3;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-right:1px solid #fff">⑧ 최근 대화 + 이번 메시지<br><b>3,000</b></div><div title="출력 600토큰" style="flex:600 0 0;background:#b9e0cc;color:#14283f;padding:6px 4px;font-size:12px;line-height:1.3;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-right:1px solid #fff">출력<br><b>600</b></div><div title="템플릿 110토큰" style="flex:110 0 0;background:#dde3ea;border-right:1px solid #fff"></div><div title="남는 여유 222토큰" style="flex:222 0 0;background:#f2f4f7;border-right:1px solid #fff"></div></div>
+    <div style="display:flex;width:100%;font-size:12px;margin-top:4px"><div style="flex:2000 0 0;border-top:3px solid #5b7fb8;padding-top:2px">고정 · 자르지 않음</div><div style="flex:5260 0 0;border-top:3px solid #d99a3a;padding-top:2px">가변 · 넘치면 줄임</div><div style="flex:932 0 0;border-top:3px solid #6aa889;padding-top:2px">출력·여유</div></div>
+    <div class="table-scroll" style="margin-top:10px"><table><thead><tr><th>칸</th><th>토큰</th><th>종류</th></tr></thead><tbody><tr><td>① 정책</td><td style="text-align:right">400</td><td>고정</td></tr><tr><td>② 캐릭터</td><td style="text-align:right">1,200</td><td>고정</td></tr><tr><td>③ Persona</td><td style="text-align:right">400</td><td>고정</td></tr><tr><td>④ 관계·사건</td><td style="text-align:right">500</td><td>가변</td></tr><tr><td>⑤ 기억</td><td style="text-align:right">900</td><td>가변</td></tr><tr><td>⑥ 요약</td><td style="text-align:right">800</td><td>가변</td></tr><tr><td>⑦ 시각</td><td style="text-align:right">60</td><td>가변</td></tr><tr><td>⑧ 최근 대화 + 이번 메시지</td><td style="text-align:right">3,000</td><td>가변</td></tr><tr><td>출력</td><td style="text-align:right">600</td><td>출력</td></tr><tr><td>템플릿</td><td style="text-align:right">110</td><td>여유</td></tr><tr><td>남는 여유</td><td style="text-align:right">222</td><td>여유</td></tr></tbody></table></div>
+    <figcaption>막대 길이는 실제 비율입니다. 템플릿 여유 110 = 메시지당 6토큰 × 최대 17개 메시지 + 8. 계층별 실제 사용량은 Context 스냅샷의 <code>layerTokens</code>에 남습니다.</figcaption></figure>
+  <div class="table-scroll"><table>
+    <thead><tr><th>단계</th><th>무엇을 하나</th><th>예</th></tr></thead>
+    <tbody>
+      <tr><td><b>1. 계층마다 자기 예산 맞추기</b></td><td>미완료 사건은 500 안에 들 때까지 뒤에서 빼고, 최근 대화는 3,000 안에 들 때까지 오래된 턴부터 뺍니다(최소 3턴은 남김). 기억은 점수 높은 것부터 900까지 담고, 요약은 800 안에 들 때까지 앞부분을 잘라 최신 부분을 남깁니다.</td><td>기억 후보 12개 중 점수 상위 7개만 들어감</td></tr>
+      <tr><td><b>2. 합계가 7,260을 넘으면 순서대로 줄이기</b></td><td>① 관련성 낮은 기억부터 빼기 → ② 요약 앞부분 더 자르기 → ③ 최근 대화의 오래된 턴 빼기(최소 3턴까지) → ④ 그래도 넘으면 최소 턴 밑으로(마지막 1턴까지)</td><td>캐릭터 설정이 길어 고정 계층이 2,000을 넘은 경우, 가변 계층이 그만큼 줄어듦</td></tr>
+      <tr><td><b>3. 다 줄여도 넘으면 실패</b></td><td>정책·캐릭터·Persona는 절대 자르지 않으므로, 남는 원인은 설정 자체나 이번 메시지가 너무 긴 경우뿐입니다. <code>BUDGET_EXCEEDED</code>(retryable=false)로 끝나고, 같은 입력으로는 다시 시도해도 같은 결과입니다.</td><td>4,000자 메시지 + 최대 길이 설정</td></tr>
+    </tbody>
+  </table></div>
+  <div class="note info"><b>줄였을 때 남는 기록</b>: 스냅샷의 <code>degraded</code>에 <code>RECENT_WINDOW_SHRUNK</code>(최근 창 축소), <code>RECENT_BELOW_MINIMUM</code>(최소 턴 밑으로 축소), <code>OVER_BUDGET_CHARACTER</code> 등(고정 계층이 자기 예산 초과)이 남습니다. <b>값 바꾸기</b>: 코드 수정 없이 <code>AI_TUNING__CONTEXT__BUDGETS__RECENT=4000</code>처럼 계층별로 바꿉니다. 문맥이 큰 모델로 바꾸면 <code>AI_OLLAMA_NUM_CTX</code>와 같이 키웁니다. <b>계약 v2</b>(<code>app/v2/reply.py</code>)도 같은 7,260을 쓰지만, 재료는 BE가 이미 골라 보내므로 실패하지 않고 오래된 대화 → 중요도 낮은 기억 → 요약 앞부분 순으로 줄인 뒤 그대로 진행합니다.</div>
   <h3>3-4. 기억 경로</h3>
   <figure class="diagram"><div class="diagram-scroll"><pre class="mermaid">flowchart LR
     A[&quot;AnswerCommitted&lt;br/&gt;확정 Turn&quot;] --&gt; J[&quot;MEMORY Job&lt;br/&gt;Turn 순서대로 claim&quot;]
