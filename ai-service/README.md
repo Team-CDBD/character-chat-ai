@@ -147,11 +147,14 @@ Ollama 기본값은 프로세스(API·워커 각각)당 모델 호출 1개(`AI_P
 | 환경변수 | 기본값 | 뜻 |
 |---|---|---|
 | `AI_PROVIDER_MAX_CONCURRENCY` | Ollama 1 / 그 외 8 | 프로세스당 동시에 모델을 부르는 수 |
-| `AI_PROVIDER_QUEUE_TIMEOUT_SECONDS` | 30 | v2 호출이 슬롯을 기다리는 최대 시간. 넘으면 `AiTimeoutError`(서킷 브레이커에는 세지 않음) |
+| `AI_PROVIDER_QUEUE_TIMEOUT_SECONDS` | 30 | v2 호출이 슬롯을 기다리는 최대 시간. 넘으면 `AiTimeoutError`(서킷 브레이커에는 세지 않음). `AI_CONTRACT__REPLY_TOTAL_TIMEOUT_SECONDS`·`AI_CONTRACT__JSON_TOTAL_TIMEOUT_SECONDS`보다 작아야 한다(시작 시 검사) |
+| `AI_PROVIDER_BACKGROUND_AGING_SECONDS` | 10 | 이만큼 기다린 기억 분석·요약·v1 기억 작업은 새 답변보다 먼저 슬롯을 받는다(굶지 않게). 0이면 답변 절대 우선 |
+| `AI_CONTRACT__REPLY_TOTAL_TIMEOUT_SECONDS` | 120 | v2 답변 전체 기한. 슬롯을 잡은 뒤부터 잰다 |
+| `AI_CONTRACT__JSON_TOTAL_TIMEOUT_SECONDS` | 55 | v2 기억 분석·요약의 슬롯 대기 + 모델 시간 합계 상한. TS 어댑터 `requestTimeoutMs`(기본 60초)보다 작게 둔다 |
 | `OLLAMA_NUM_PARALLEL` (Ollama 서버 쪽) | Compose 1 | Ollama가 한 모델로 동시에 처리하는 요청 수 |
 
-- 답변(v1 생성 포함)이 기억 분석·요약·임베딩보다 먼저 슬롯을 받는다. 답변이 기다리고 있으면 분석·요약은 빈 슬롯이 있어도 끼어들지 않는다.
-- v2 답변의 첫 글자 기한(`AI_CONTRACT__REPLY_FIRST_TOKEN_TIMEOUT_SECONDS`)은 슬롯을 잡은 뒤부터 잰다. 슬롯 대기는 위 대기 상한이, 전체 기한은 요청 시작부터 잰다. 그래서 동시 사용자는 타임아웃 대신 줄을 선다.
+- 답변(v1 생성과 v1 답변용 검색 임베딩 포함)이 기억 분석·요약·기억 임베딩보다 먼저 슬롯을 받는다. 답변이 기다리고 있으면 분석·요약은 빈 슬롯이 있어도 끼어들지 않는다. 단 `AI_PROVIDER_BACKGROUND_AGING_SECONDS`(10초) 넘게 기다린 분석·요약은 새 답변보다 먼저 받는다.
+- v2 답변의 첫 글자 기한(`AI_CONTRACT__REPLY_FIRST_TOKEN_TIMEOUT_SECONDS`)과 전체 기한(`AI_CONTRACT__REPLY_TOTAL_TIMEOUT_SECONDS`)은 모두 슬롯을 잡은 뒤부터 잰다. 슬롯 대기는 위 대기 상한이 따로 잰다(넘으면 브레이커에 세지 않는 `AiTimeoutError`). 그래서 동시 사용자는 타임아웃 대신 줄을 선다. v2 분석·요약은 대기와 모델 시간을 합쳐 `AI_CONTRACT__JSON_TOTAL_TIMEOUT_SECONDS`(55초) 안에 끝낸다.
 - `AI_PROVIDER_MAX_CONCURRENCY`는 `OLLAMA_NUM_PARALLEL` 이하로 둔다. 더 크면 Ollama 안에서 다시 줄을 서서 첫 글자 기한에 걸린다. API를 여러 프로세스(uvicorn 워커)로 띄우면 슬롯도 프로세스마다 생기므로 합계를 `OLLAMA_NUM_PARALLEL`에 맞춘다. `OLLAMA_NUM_PARALLEL`을 올리면 문맥 메모리(`num_ctx` × 병렬 수)가 늘어나므로 실제 GPU에서 첫 글자 지연을 재고 정한다(미실측).
 - v1 경로는 슬롯 대기 상한 없이 기존처럼 생성 기한 안에서 기다린다.
 
@@ -163,10 +166,14 @@ v2 답변 경로(`/internal/ai/v2/replies`)에는 보수적인 기본 안전 정
 |---|---|---|
 | `AI_SAFETY__ENABLED` | `true` | 규칙 기반 입력·출력 검사와 위기 감지. 프롬프트의 안전 규칙은 끌 수 없다. 운영에서 끄지 않는다 |
 | `AI_SAFETY__ALLOW_EXPLICIT_SEXUAL` | `false` | 성인 간 노골적 성적 묘사 허용. 미성년자 관련은 값과 상관없이 금지 |
-| `AI_SAFETY__CRISIS_MESSAGE` | 109·1388·112/119 안내 | 자해·자살 신호가 있을 때 답 뒤에 붙는 문구. 빈 값이면 붙이지 않는다 |
-| `AI_SAFETY__BLOCKED_INPUT_PATTERNS` | `[]` | 추가 차단 정규식(JSON 목록). 사용자 말·캐릭터 설정에 맞으면 422 `AiContentBlockedError` |
-| `AI_SAFETY__BLOCKED_OUTPUT_PATTERNS` | `[]` | 추가 출력 차단 정규식. 답 문장에 맞으면 스트림이 `AiContentBlockedError`로 끝난다 |
-| `AI_SAFETY__CRISIS_PATTERNS` | `[]` | 추가 위기 신호 정규식 |
+| `AI_SAFETY__CRISIS_MESSAGE` | 109·1577-0199·1388·112/119 안내 | 자해·자살 신호나 피해 고백이 있을 때 `safety.message`로 보내는 문구(캐릭터 텍스트에는 넣지 않는다). 빈 값이면 `safety.crisis`만 간다. 제품·법무 확인 필요 |
+| `AI_SAFETY__BLOCKED_REPLY_FALLBACK` | "…그 얘기는 하지 않을래. 다른 얘기 하자." | 출력 규칙이 답을 멈췄을 때 이어 보내는 대체 문장(`done.safety.blocked`). 빈 값이면 보낸 부분만으로 끝내고, 보낸 것이 없으면 `AiContentBlockedError` |
+| `AI_SAFETY__TERMS_FILE` | (비움: `prompts/safety-terms.v1.json`) | 용어 목록 JSON 파일 |
+| `AI_SAFETY__DISABLED_RULES` | `[]` | 끌 내장 규칙 id(JSON 목록): `minor_sexual`, `minor_character_sexual`, `minor_character_explicit`, `explicit_sexual`, `dangerous_howto`, `self_harm_method`, `crisis`, `abuse_disclosure`, `minor_recent_context`. 모르는 id면 시작하지 않는다 |
+| `AI_SAFETY__EXTRA_RULES` | `[]` | 두 신호 규칙(JSON 목록): `{"id":"gambling","all_of":["토토\|도박","사이트\|주소"],"action":"block","scope":"both"}`. `action`: `block`·`crisis`(입력만)·`flag`(로그만), `scope`: `input`·`output`·`both` |
+| `AI_SAFETY__BLOCKED_INPUT_PATTERNS` | `[]` | (이전 설정, 계속 동작) 한 정규식 = `extra_rules`의 `{"id":"custom","action":"block","scope":"input"}`. 사용자 말·설정에 맞으면 422 |
+| `AI_SAFETY__BLOCKED_OUTPUT_PATTERNS` | `[]` | (이전 설정) 한 정규식 = `{"id":"custom","action":"block","scope":"output"}`. 맞으면 대체 문장으로 끝난다 |
+| `AI_SAFETY__CRISIS_PATTERNS` | `[]` | (이전 설정) 한 정규식 = `{"id":"custom_crisis","action":"crisis","scope":"input"}` |
 
 ## OpenAI로 실행
 

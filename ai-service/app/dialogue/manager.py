@@ -289,7 +289,8 @@ class DialogueManager:
         query = derive_query_hint(user_text, [t.user_text for t in recent if t.user_text])
         query_vec: list[float] | None = None
         try:
-            vecs, _ = await self.sv.provider.embed([query], self.cfg.embedding_model)
+            # The user is waiting for this reply: the query embedding queues with replies, not memory jobs.
+            vecs, _ = await self.sv.provider.embed([query], self.cfg.embedding_model, priority="reply")
             query_vec = vecs[0]
         except ProviderError:
             degraded.append("QUERY_EMBEDDING_FAILED")

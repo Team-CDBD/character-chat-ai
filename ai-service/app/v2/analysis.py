@@ -14,7 +14,7 @@ from typing import Any
 
 from app.config import ContractPolicy
 from app.knowledge.prompts import load
-from app.memory.prefilter import has_signal, worth_extracting
+from app.memory.prefilter import has_promise_signal, worth_extracting
 from app.providers.base import ChatParams, PromptMessage, ProviderError
 from app.services import Services
 from app.v2.common import format_local, json_input_budget, now_ms, parse_local, to_usage
@@ -50,8 +50,9 @@ def check_input(inp: AnalysisInput) -> None:
 
 def needs_model(inp: AnalysisInput, min_chars: int) -> bool:
     """Pre-filter (plan §07): skip the model when nothing in the range can hold a memory. With speaker roles user
-    lines count, and so does a character line with a time / promise signal that a later user line answers
-    ("내일 7시에 영화 볼래?" + "응 좋아" is a promise). Without roles every line is checked."""
+    lines count, and so does a character line with a time / promise signal (``has_promise_signal``, narrower than the
+    user-line signals) that a later user line answers ("내일 7시에 영화 볼래?" + "응 좋아" is a promise; "오빠 왔어?
+    보고 싶었어!" + "ㅇㅇ" is not). Without roles every line is checked."""
     msgs = inp.source.messages
     if not any(m.role for m in msgs):
         return any(worth_extracting(m.content, "", min_chars=min_chars) for m in msgs)
@@ -59,7 +60,7 @@ def needs_model(inp: AnalysisInput, min_chars: int) -> bool:
     if any(worth_extracting(m.content, "", min_chars=min_chars) for m in users):
         return True
     return any(
-        m.role == "CHARACTER" and has_signal(m.content) and any(u.sequence > m.sequence for u in users) for m in msgs
+        m.role == "CHARACTER" and has_promise_signal(m.content) and any(u.sequence > m.sequence for u in users) for m in msgs
     )
 
 
@@ -298,19 +299,20 @@ async def extract(sv: Services, inp: AnalysisInput) -> AnalysisResult:
         return AnalysisResult(candidates=CandidateBatch(), usage=to_usage(sv, "MEMORY_EXTRACTION", None, model))
     messages = fit_messages(sv, inp, inp.now or now_ms())
     params = ChatParams(model=model, temperature=0.0, max_output_tokens=MAX_OUTPUT_TOKENS)
-    sv.breaker.before_call()
+    token = sv.breaker.before_call()
     try:
         raw, usage = await sv.provider.complete_json(
-            messages, params, PROMPT, priority="background", queue_timeout=sv.settings.provider_queue_timeout_seconds
+            messages, params, PROMPT, priority="background", queue_timeout=sv.settings.provider_queue_timeout_seconds,
+            total_timeout=sv.settings.contract.json_total_timeout_seconds,
         )
     except (AiError, ProviderError, TimeoutError) as exc:
         err = from_provider(exc)
-        sv.breaker.record(err)
+        sv.breaker.record(err, token)
         raise err from exc
     except BaseException:
-        sv.breaker.release()
+        sv.breaker.release(token)
         raise
-    sv.breaker.record(None)
+    sv.breaker.record(None, token)
     if not isinstance(raw, dict):
         raise AiProviderError("extraction answer is not a JSON object")
     batch, dropped = sanitize(raw, inp, cfg)

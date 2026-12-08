@@ -6,7 +6,7 @@
 //
 // Cancel = abort the signal: the HTTP connection closes and the AI stops the model call.
 
-import { AiProviderError, AiTimeoutError, abortError, fromBody } from "./errors.js";
+import { AiProviderError, AiTimeoutError, abortError, fromBody, parseSafety } from "./errors.js";
 import type {
   AnalysisInput,
   CandidateBatch,
@@ -26,7 +26,11 @@ export * from "./types.js";
 export type AiClientOptions = {
   baseUrl: string;
   token: string;
-  /** Deadline for memory analysis and summary calls (ms). Reply deadlines come from the caller's signal. */
+  /**
+   * Deadline for memory analysis and summary calls (ms, default 60 000). Keep it above the AI's own limit for these
+   * calls (AI_CONTRACT__JSON_TOTAL_TIMEOUT_SECONDS, default 55 s: slot wait + model time), so the AI answers with
+   * AiTimeoutError first and stops the model. Reply deadlines come from the caller's signal.
+   */
   requestTimeoutMs?: number;
   fetch?: typeof fetch;
 };
@@ -124,7 +128,8 @@ export function createAiClient(options: AiClientOptions): AiClient {
               yield { type: "delta", text: msg.text };
             } else if (msg.type === "done") {
               finished = true;
-              yield { type: "done", text: msg.text, usage: msg.usage };
+              const safety = parseSafety((msg as { safety?: unknown }).safety);
+              yield safety ? { type: "done", text: msg.text, usage: msg.usage, safety } : { type: "done", text: msg.text, usage: msg.usage };
               return;
             }
           }

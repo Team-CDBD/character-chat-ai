@@ -5,7 +5,14 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 
-import { createAiClient, type ReplyChunk, type ReplyInput } from "../src/index.js";
+import {
+  AiContentBlockedError,
+  AiProviderError,
+  AiTimeoutError,
+  createAiClient,
+  type ReplyChunk,
+  type ReplyInput,
+} from "../src/index.js";
 
 type Handler = (req: IncomingMessage, res: ServerResponse, body: string) => void;
 let handler: Handler = () => undefined;
@@ -132,5 +139,46 @@ test("a malformed stream line is an AiProviderError, not a SyntaxError", async (
   };
   await assert.rejects(collect(client().replyGenerator.generate(input, new AbortController().signal)), {
     name: "AiProviderError",
+  });
+});
+
+test("done and error lines carry the safety notice; absent when nothing applies", async () => {
+  const notice = { crisis: true, abuse: false, blocked: false, message: "109" };
+  handler = (_req, res) => {
+    res.writeHead(200, { "content-type": "application/x-ndjson" });
+    res.write(JSON.stringify({ type: "delta", text: "괜찮아?" }) + "\n");
+    res.end(JSON.stringify({ type: "done", text: "괜찮아?", usage, safety: notice }) + "\n");
+  };
+  const chunks = await collect(client().replyGenerator.generate(input, new AbortController().signal));
+  assert.deepEqual(chunks.at(-1), { type: "done", text: "괜찮아?", usage, safety: notice });
+
+  handler = (_req, res) => {
+    res.writeHead(422, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: "AiContentBlockedError", message: "blocked", safety: notice }));
+  };
+  await assert.rejects(collect(client().replyGenerator.generate(input, new AbortController().signal)), (err: unknown) => {
+    assert.ok(err instanceof AiContentBlockedError);
+    assert.deepEqual(err.safety, notice);
+    return true;
+  });
+
+  handler = (_req, res) => {
+    res.writeHead(200, { "content-type": "application/x-ndjson" });
+    res.end(JSON.stringify({ type: "error", error: "AiTimeoutError", message: "late", safety: notice }) + "\n");
+  };
+  await assert.rejects(collect(client().replyGenerator.generate(input, new AbortController().signal)), (err: unknown) => {
+    assert.ok(err instanceof AiTimeoutError);
+    assert.equal(err.safety?.crisis, true);
+    return true;
+  });
+
+  handler = (_req, res) => {
+    res.writeHead(502, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: "AiProviderError", message: "down" }));
+  };
+  await assert.rejects(collect(client().replyGenerator.generate(input, new AbortController().signal)), (err: unknown) => {
+    assert.ok(err instanceof AiProviderError);
+    assert.equal(err.safety, undefined);
+    return true;
   });
 });

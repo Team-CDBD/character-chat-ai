@@ -81,11 +81,25 @@ class Scope(In):
     conversationCycle: Id
 
 
+class SafetyNotice(Out):
+    """Safety information for the BE, shown **outside** the character's bubble (banner / card). Present only when
+    something applies; absent otherwise. How often to show ``message`` (e.g. at most once per N turns) is the BE's
+    product decision (docs/be-contract-v2.md 안전 정책)."""
+
+    crisis: bool = Field(False, description="the user's message carries self-harm / suicide signals")
+    abuse: bool = Field(False, description="the user tells of sexual abuse or exploitation")
+    blocked: bool = Field(False, description="the answer was stopped by the output rules and ends with a fallback "
+                                              "sentence; done.text is what was actually sent")
+    message: str | None = Field(None, description="help text to show next to the bubble (crisis / abuse); null "
+                                                  "when none is configured or none applies")
+
+
 class ErrorBody(Out):
     """Body of every non-2xx response, and of the ``error`` line of a reply stream."""
 
     error: ErrorName
     message: str = ""
+    safety: SafetyNotice | None = None
 
 
 # ---------------------------------------------------------------- 2. reply
@@ -156,8 +170,11 @@ class DeltaChunk(Out):
 
 class DoneChunk(Out):
     type: Literal["done"] = "done"
-    text: str
+    text: str = Field(description="the whole answer: exactly the concatenated delta texts sent before it. After an "
+                                  "output block it holds the sent part plus the fallback sentence; the BE stores it "
+                                  "as the bubble")
     usage: Usage
+    safety: SafetyNotice | None = None
 
 
 class ErrorChunk(Out):
@@ -166,6 +183,7 @@ class ErrorChunk(Out):
     type: Literal["error"] = "error"
     error: ErrorName
     message: str = ""
+    safety: SafetyNotice | None = None
 
 
 # ---------------------------------------------------------------- 3. memory analysis
@@ -292,3 +310,9 @@ class SummarizeResult(Out):
 
 def dump(model: BaseModel) -> dict[str, Any]:
     return model.model_dump(mode="json")
+
+
+def dump_wire(model: ErrorBody | ErrorChunk | DeltaChunk | DoneChunk) -> dict[str, Any]:
+    """Reply lines and error bodies: ``safety`` is left out when it does not apply (these models have no other
+    nullable field)."""
+    return model.model_dump(mode="json", exclude_none=True)

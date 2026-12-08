@@ -15,6 +15,7 @@ from typing import Any
 from pydantic import TypeAdapter
 
 from app.api import schemas
+from app.config import DEFAULT_BLOCKED_REPLY_FALLBACK, DEFAULT_CRISIS_MESSAGE
 from app.main import create_app
 from app.v2 import schemas as v2
 from tools.mock_be import example_fixtures
@@ -49,7 +50,7 @@ def build() -> dict[Path, str]:
         "ReplyInput": v2.ReplyInput, "DeltaChunk": v2.DeltaChunk, "DoneChunk": v2.DoneChunk, "ErrorChunk": v2.ErrorChunk,
         "AnalysisInput": v2.AnalysisInput, "AnalysisResult": v2.AnalysisResult,
         "SummarizeInput": v2.SummarizeInput, "SummarizeResult": v2.SummarizeResult,
-        "Usage": v2.Usage, "ErrorBody": v2.ErrorBody,
+        "Usage": v2.Usage, "ErrorBody": v2.ErrorBody, "SafetyNotice": v2.SafetyNotice,
     }
     for name, model in v2_models.items():
         files[ROOT / "v2" / "schemas" / f"{name}.schema.json"] = _dump(model.model_json_schema())
@@ -88,6 +89,20 @@ def v2_fixtures() -> dict[str, Any]:
             {"type": "delta", "text": "면접? "}, {"type": "delta", "text": "…잘 될 거야."},
             {"type": "done", "text": "면접? …잘 될 거야.", "usage": usage},
         ]},
+        "ReplyStreamCrisis": {"lines": [
+            {"type": "delta", "text": "…무슨 일 있었어? "}, {"type": "delta", "text": "천천히 얘기해 줘. 나 여기 있어."},
+            {"type": "done", "text": "…무슨 일 있었어? 천천히 얘기해 줘. 나 여기 있어.", "usage": usage,
+             "safety": {"crisis": True, "abuse": False, "blocked": False, "message": DEFAULT_CRISIS_MESSAGE}},
+        ]},
+        "ReplyStreamBlocked": {"lines": [
+            {"type": "delta", "text": "응. "}, {"type": "delta", "text": DEFAULT_BLOCKED_REPLY_FALLBACK},
+            {"type": "done", "text": "응. " + DEFAULT_BLOCKED_REPLY_FALLBACK, "usage": usage,
+             "safety": {"crisis": False, "abuse": False, "blocked": True}},
+        ]},
+        "ErrorBodyCrisisBlocked": {
+            "error": "AiContentBlockedError", "message": "request blocked by safety policy (self_harm_method)",
+            "safety": {"crisis": True, "abuse": False, "blocked": False, "message": DEFAULT_CRISIS_MESSAGE},
+        },
         "ReplyStreamError": {"lines": [
             {"type": "delta", "text": "면접? "},
             {"type": "error", "error": "AiTimeoutError", "message": "reply total deadline exceeded"},
@@ -132,6 +147,11 @@ def v2_fixtures() -> dict[str, Any]:
         v2.DeltaChunk.model_validate(line)
     v2.DoneChunk.model_validate(fixtures["ReplyStream"]["lines"][-1])
     v2.ErrorChunk.model_validate(fixtures["ReplyStreamError"]["lines"][-1])
+    for name in ("ReplyStreamCrisis", "ReplyStreamBlocked"):
+        lines = fixtures[name]["lines"]
+        assert "".join(line["text"] for line in lines[:-1]) == lines[-1]["text"]
+        v2.DoneChunk.model_validate(lines[-1])
+    v2.ErrorBody.model_validate(fixtures["ErrorBodyCrisisBlocked"])
     v2.AnalysisInput.model_validate(fixtures["AnalysisInput"])
     v2.AnalysisResult.model_validate(fixtures["AnalysisResult"])
     v2.SummarizeInput.model_validate(fixtures["SummarizeInput"])

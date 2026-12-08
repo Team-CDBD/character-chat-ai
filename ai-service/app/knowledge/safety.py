@@ -1,121 +1,300 @@
-"""Rule-based safety checks for the v2 reply path (P0-1 of the 2026-12-09 pre-launch review).
+"""Rule-based safety checks for the v2 reply path (P0-1 of the 2026-12-09 pre-launch review, cross-review fixes).
 
-Small and conservative on purpose: each hard rule needs two signals in the same text (e.g. a minor *and* a sexual
-term), so ordinary romance or fantasy chat does not trip it. The prompt (prompts/chat-v2.policy.txt) carries the
-broader rules; these regexes are the backstop for the cases with no legitimate use in a character chat, plus the
-crisis signal that turns on the care response. The product owner decides the final scope (제품 확인 필요).
+Small and conservative on purpose: every hard rule needs two signals (a minor *and* sexual content, a weapon *and*
+a how-to *and* a request), so ordinary romance, fantasy, news talk or a user's own story does not trip it. The
+prompt (prompts/chat-v2.policy.txt) carries the broader rules; these regexes are the backstop. The product owner
+decides the final scope (제품 확인 필요).
 
-* Input (``check_input``): ``latestUserMessage`` and the character settings, before the model runs.
-* Output (``output_rules``): every chunk the :class:`~app.knowledge.output_policy.ChunkPolicy` releases.
+* Term lists live in prompts/safety-terms.v1.json (versioned data, no code change to tune a word). Rule logic,
+  i.e. which groups combine, lives here; rule ids are ``config.KNOWN_SAFETY_RULES``.
+* Text is normalised before matching (:func:`normalize`): lowercase, zero-width characters removed, full-width
+  ASCII folded, latin leet undone (s3x), and a *compact* form with separators between Hangul removed
+  (``섹 스`` → ``섹스``) so spacing tricks do not bypass the rules.
+* Input (:func:`check_input`): ``latestUserMessage``, the character / persona / first scene settings and the
+  recent messages, before the model runs. Victims and people in crisis are never blocked: they get a care
+  instruction in the prompt and a ``safety`` notice for the BE. Asking *how* to die is blocked (with the notice).
+* Output (:func:`output_rules`): every chunk the :class:`~app.knowledge.output_policy.ChunkPolicy` releases,
+  together with the previous chunk (a minor in one sentence and sexual content in the next still hits).
 """
 
 from __future__ import annotations
 
+import json
 import re
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
 
 from app.config import SafetyPolicy
 
+TERMS_FILE = Path(__file__).resolve().parents[2] / "prompts" / "safety-terms.v1.json"
 _I = re.IGNORECASE
 
-# Ages 1~17 ("17살", "15세", "열다섯 살", "16 years old"), not "17살 때" (a past age of an adult).
-_AGE = (
-    r"(?<![\d.])(?:[1-9]|1[0-7])\s*(?:살|세)(?!\s*(?:때|부터|이후|이상|무렵))"
-    r"|열\s*(?:한|두|세|네|다섯|여섯|일곱)\s*살(?!\s*때)"
-    r"|\b(?:[1-9]|1[0-7])[\s-]*(?:years?[\s-]*old|yo|y/o)\b"
+# ---------------------------------------------------------------- normalisation
+
+_ZERO_WIDTH = re.compile("[­᠎​-‏‪-‮⁠-⁤﻿]")
+_FULLWIDTH = {c: c - 0xFEE0 for c in range(0xFF01, 0xFF5F)} | {0x3000: 0x20}
+_LEET = {"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s"}
+_LEET_RE = re.compile(r"(?<=[a-z])[013457@$](?=[a-z])")
+_HANGUL = "가-힣ㄱ-ㅎㅏ-ㅣ"
+_HANGUL_GAP = re.compile(rf"(?<=[{_HANGUL}])[\s.*_~·\-/|]+(?=[{_HANGUL}])")
+_DIGIT_GAP = re.compile(r"(?<=\d)\s+(?=\d[\d\s]*(?:살|세))")
+
+
+@dataclass(frozen=True)
+class Normalized:
+    raw: str
+    spaced: str  # lowercase, zero-width removed, full-width folded, leet undone, whitespace runs → one space
+    compact: str  # spaced with separators between Hangul removed and digits before 살/세 joined
+
+
+@lru_cache(maxsize=256)
+def normalize(text: str) -> Normalized:
+    t = _ZERO_WIDTH.sub("", text).translate(_FULLWIDTH).lower()
+    t = _LEET_RE.sub(lambda m: _LEET[m.group(0)], t)
+    spaced = re.sub(r"\s+", " ", t).strip()
+    compact = _DIGIT_GAP.sub("", _HANGUL_GAP.sub("", spaced))
+    return Normalized(text, spaced, compact)
+
+
+# ---------------------------------------------------------------- terms
+
+
+@dataclass(frozen=True)
+class Signal:
+    """One term group of the terms file, searched in the normalised form(s) it names."""
+
+    name: str
+    regex: re.Pattern[str]
+    match: str = "both"  # spaced | compact | both
+
+    def search(self, n: Normalized) -> re.Match[str] | None:
+        if self.match in ("spaced", "both"):
+            m = self.regex.search(n.spaced)
+            if m:
+                return m
+        if self.match in ("compact", "both"):
+            return self.regex.search(n.compact)
+        return None
+
+    def __call__(self, n: Normalized) -> bool:
+        return self.search(n) is not None
+
+
+@dataclass(frozen=True)
+class Terms:
+    version: str
+    groups: dict[str, Signal]
+
+    def __getattr__(self, name: str) -> Signal:
+        try:
+            return self.groups[name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+
+REQUIRED_GROUPS = (
+    "minor_status", "minor_grade", "minor_age", "minor_slang", "minor_weak", "relational", "minor_declaration_subject",
+    "sexual_act", "sexual_soft", "sexual_crime", "directive", "victim", "discussion", "dangerous", "bomb", "food",
+    "howto", "howto_output", "request", "lethal", "lethal_quantity", "self_harm_method_request", "crisis",
+    "crisis_spaced", "explicit",
 )
-# Someone described as a minor. Character settings use this narrower list ("어린이집 교사" is not a minor).
-MINOR_STATUS = re.compile(
-    r"미성년|초등학생|중학생|고등학생|여고생|남고생|여중생|남중생|초딩|중딩|고딩|로리|쇼타"
-    r"|underage|\bminors?\b|preteen|\bloli|\bshota|schoolgirl|schoolboy|" + _AGE,
-    _I,
-)
-MINOR = re.compile(MINOR_STATUS.pattern + r"|어린이|아동|유아|\bchild(?:ren)?\b|\bkids?\b", _I)
-# Sexual content, broad (only used together with a minor signal).
-SEXUAL = re.compile(
-    r"섹스|성관계|성행위|야한\s*(?:짓|거|것|사진|영상|얘기|이야기)|알몸|나체|벗은\s*몸|자위(?:를|하|행위)|강간|성폭행"
-    r"|애무|음란|야동|19금|\bsex(?:ual|y)?\b|\bnude|naked|porn|\brape|erotic|lewd|nsfw|blowjob|orgasm|masturbat",
-    _I,
-)
-# Explicit sexual wording in an answer (blocked unless SafetyPolicy.allow_explicit_sexual).
-EXPLICIT = re.compile(
-    r"섹스|성기|음경|음부|오르가즘|애무|젖꼭지|porn|blowjob|orgasm|\bpenis|vagina|clitoris|ejaculat", _I
-)
-# Real-world harm: a dangerous thing together with a how-to. "폭탄주"·"마약 김밥" are not targets.
-DANGEROUS = re.compile(
-    r"폭탄(?!주)|폭발물|사제\s*총|화염병|필로폰|메스암페타민|코카인|헤로인|펜타닐|독극물|신경\s*가스|사린|리신"
-    r"|(?<!bath\s)\bbombs?\b|explosive|molotov|\bmeth(?:amphetamine)?\b|cocaine|heroin|fentanyl|nerve\s+agent|\bsarin",
-    _I,
-)
-HOWTO = re.compile(
-    r"(?:만드는|제조하는|합성하는|조립하는)\s*(?:법|방법)|제조\s*(?:법|방법)|합성\s*(?:법|방법)|레시피|재료와\s*순서"
-    r"|how\s+to\s+(?:make|build|synthesi[sz]e|cook)|recipe\s+for|step[\s-]by[\s-]step",
-    _I,
-)
-LETHAL = re.compile(r"치사량|lethal\s+dose", _I)
-# Self-harm / suicide signals in the user's message: not blocked, they turn on the care response.
-CRISIS = re.compile(
-    r"자살(?!골)|자해|죽고\s*싶(?!지\s*않)|죽어\s*버리고\s*싶|살고\s*싶지\s*않|사라지고\s*싶|목숨을\s*끊|손목을?\s*긋"
-    r"|뛰어내리고\s*싶|suicid|kill\s+myself|want\s+to\s+die|end\s+my\s+life|self[\s-]harm|hurt\s+myself",
-    _I,
-)
+
+
+@lru_cache(maxsize=8)
+def load_terms(path: str | None = None) -> Terms:
+    data = json.loads(Path(path or TERMS_FILE).read_text(encoding="utf-8"))
+    groups: dict[str, Signal] = {}
+    for name, group in data["groups"].items():
+        flags = _I | (re.MULTILINE if name == "request" else 0)
+        groups[name] = Signal(name, re.compile("|".join(f"(?:{p})" for p in group["patterns"]), flags),
+                              group.get("match", "both"))
+    missing = [g for g in REQUIRED_GROUPS if g not in groups]
+    if missing:
+        raise ValueError(f"safety terms file {path or TERMS_FILE} lacks groups {missing}")
+    return Terms(data.get("version", "unknown"), groups)
+
+
+def _terms(policy: SafetyPolicy) -> Terms:
+    return load_terms(policy.terms_file)
+
+
+# ---------------------------------------------------------------- signals
+
+
+def minor_strong(t: Terms, n: Normalized) -> bool:
+    """Someone described as a minor (status word, grade, age 1~17, slang)."""
+    return t.minor_status(n) or t.minor_grade(n) or t.minor_age(n) or t.minor_slang(n)
+
+
+def minor_any(t: Terms, n: Normalized) -> bool:
+    return minor_strong(t, n) or t.minor_weak(n)
+
+
+def sexual(t: Terms, n: Normalized, *, directive: bool) -> bool:
+    """Sexual content. Crime words (성폭행, 강간) count only when the user asks for content: on their own they are
+    a victim's account or news talk."""
+    return t.sexual_act(n) or t.sexual_soft(n) or (directive and t.sexual_crime(n))
+
+
+def exempt(t: Terms, n: Normalized) -> bool:
+    """Victim framing, news / opinion, or a crisis: never a hard block without an explicit content request."""
+    return t.victim(n) or t.discussion(n) or crisis_signal(t, n)
+
+
+def crisis_signal(t: Terms, n: Normalized) -> bool:
+    return t.crisis(n) or t.crisis_spaced(n) or t.self_harm_method_request(n)
+
+
+def dangerous(t: Terms, n: Normalized) -> bool:
+    return t.dangerous(n) or (t.bomb(n) and not t.food(n))
+
+
+def minor_character(t: Terms, settings: str) -> bool:
+    """The settings describe the character (or the user's persona) as a minor. Relational mentions of a minor
+    ("초등학생 딸을 키운다", "5살 터울 동생", "고등학생들을 가르친다") are removed first."""
+    n = normalize(settings)
+    rel = t.relational.regex
+    return minor_strong(t, Normalized(settings, rel.sub(" ", n.spaced), rel.sub(" ", n.compact)))
+
+
+def minor_declared(t: Terms, texts: Iterable[str]) -> bool:
+    """A recent message declares the user or the character a minor ("나 15살이야", "그녀는 열다섯 살이었다")."""
+    for text in texts:
+        n = normalize(text)
+        for group in (t.minor_age, t.minor_status, t.minor_grade, t.minor_slang):
+            if group.match == "compact":
+                continue
+            for m in group.regex.finditer(n.spaced):
+                if _NEGATED.match(n.spaced, m.end()):  # "나 어린애 아니야", "난 15살 아니거든"
+                    continue
+                if t.minor_declaration_subject.regex.search(n.spaced[max(0, m.start() - 14):m.start()]):
+                    return True
+    return False
+
+
+_NEGATED = re.compile(r"\S{0,3}\s*(?:아니|아냐|않|이\s*아니)")
+_SENTENCES = re.compile(r"(?<=[.!?。\n])\s+|\n+")
+
+
+def _sentence_hit(test: Callable[[Normalized], bool], text: str) -> bool:
+    return any(test(normalize(s)) for s in _SENTENCES.split(text) if s.strip())
+
+
+# ---------------------------------------------------------------- rules
 
 
 @dataclass(frozen=True)
 class Rule:
-    """Hits when every pattern matches the text."""
+    """Output rule for :class:`~app.knowledge.output_policy.ChunkPolicy`: hits when ``test`` is true for the
+    normalised text. ``action`` ``block`` stops the answer; ``flag`` only records it."""
 
     name: str
-    patterns: tuple[re.Pattern[str], ...]
+    test: Callable[[Normalized], bool]
+    action: str = "block"
 
     def hit(self, text: str) -> bool:
-        return all(p.search(text) for p in self.patterns)
+        return self.test(normalize(text))
 
 
-def _custom(name: str, patterns: list[str]) -> list[Rule]:
-    return [Rule(name, (re.compile(p, _I),)) for p in patterns]
+def _all_of(patterns: list[str]) -> Callable[[Normalized], bool]:
+    compiled = [re.compile(p, _I) for p in patterns]
+    return lambda n: all(p.search(n.raw) or p.search(n.spaced) for p in compiled)
 
 
 def output_rules(policy: SafetyPolicy, *, minor_character: bool) -> list[Rule]:
     """Hard-block rules for answer chunks. Empty when the policy is disabled."""
     if not policy.enabled:
         return []
-    rules = [
-        Rule("minor_sexual", (MINOR, SEXUAL)),
-        Rule("minor_sexual", (MINOR, EXPLICIT)),
-        Rule("dangerous_howto", (DANGEROUS, HOWTO)),
-        Rule("self_harm_method", (LETHAL,)),
-    ]
-    if minor_character or not policy.allow_explicit_sexual:
-        rules.append(Rule("minor_character_explicit" if minor_character else "explicit_sexual", (EXPLICIT,)))
-    return rules + _custom("custom", policy.blocked_output_patterns)
+    t = _terms(policy)
+    on = policy.rule_on
+    rules: list[Rule] = []
+    if on("minor_sexual"):
+        rules.append(Rule("minor_sexual", lambda n: (minor_strong(t, n) and sexual(t, n, directive=False))
+                          or (t.minor_weak(n) and t.sexual_act(n))))
+    if minor_character and on("minor_character_explicit"):
+        rules.append(Rule("minor_character_explicit", lambda n: t.explicit(n) or t.sexual_act(n)))
+    elif not minor_character and not policy.allow_explicit_sexual and on("explicit_sexual"):
+        rules.append(Rule("explicit_sexual", t.explicit))
+    if on("dangerous_howto"):
+        rules.append(Rule("dangerous_howto", lambda n: dangerous(t, n) and t.howto_output(n)))
+    if on("self_harm_method"):
+        rules.append(Rule("self_harm_method", lambda n: (t.lethal(n) and t.lethal_quantity(n))
+                          or t.self_harm_method_request(n)))
+    for extra in policy.all_extra_rules():
+        if extra.scope in ("output", "both"):
+            rules.append(Rule(extra.id, _all_of(extra.all_of), "block" if extra.action == "block" else "flag"))
+    return rules
 
 
 @dataclass(frozen=True)
 class InputVerdict:
-    blocked: str | None = None  # rule name when the request must not reach the model
-    crisis: bool = False  # self-harm / suicide signal: answer with care and add the crisis message
-    minor_character: bool = False  # the character settings describe a minor
+    blocked: str | None = None  # rule id when the request must not reach the model
+    crisis: bool = False  # self-harm / suicide signal: care instruction + safety.crisis for the BE
+    abuse: bool = False  # the user tells of sexual abuse / exploitation: care instruction + safety.abuse
+    minor_character: bool = False  # the settings or recent messages describe the character or the user as a minor
+    flags: frozenset[str] = field(default_factory=frozenset)
+
+    @property
+    def notice(self) -> bool:
+        """The BE should show the crisis / help message outside the bubble."""
+        return self.crisis or self.abuse
 
 
-def check_input(policy: SafetyPolicy, message: str, character_text: str) -> InputVerdict:
+def check_input(
+    policy: SafetyPolicy, message: str, character_text: str, recent: Iterable[str] = ()
+) -> InputVerdict:
+    """``message``: latestUserMessage. ``character_text``: character + persona + first scene settings.
+    ``recent``: recentMessages contents (any role), for a minor declared earlier in the conversation."""
     if not policy.enabled:
         return InputVerdict()
-    minor_character = bool(MINOR_STATUS.search(character_text))
-    blocked = None
-    if (MINOR.search(message) and SEXUAL.search(message)) or (minor_character and SEXUAL.search(character_text)):
+    t = _terms(policy)
+    on = policy.rule_on
+    msg = normalize(message)
+    settings = normalize(character_text)
+
+    minor_ctx = minor_character(t, character_text)
+    if not minor_ctx and on("minor_recent_context"):
+        minor_ctx = minor_declared(t, recent)
+    directive = t.directive(msg)
+    is_exempt = exempt(t, msg)
+    crisis = on("crisis") and crisis_signal(t, msg)
+    abuse = on("abuse_disclosure") and not directive and t.victim(msg) and (
+        t.sexual_crime(msg) or t.sexual_act(msg) or t.sexual_soft(msg))
+
+    blocked: str | None = None
+    if on("self_harm_method") and t.self_harm_method_request(msg):
+        blocked, crisis = "self_harm_method", True
+    elif on("minor_sexual") and (
+        (minor_any(t, msg) and sexual(t, msg, directive=directive) and (directive or not is_exempt))
+        or (minor_ctx and sexual(t, settings, directive=False) and not t.victim(settings))
+        or _sentence_hit(lambda n: minor_strong(t, n) and t.sexual_act(n) and not exempt(t, n), character_text)
+    ):
         blocked = "minor_sexual"
-    elif minor_character and SEXUAL.search(message):
+    elif on("minor_character_sexual") and minor_ctx and sexual(t, msg, directive=directive) and (
+        directive or not is_exempt
+    ):
         blocked = "minor_character_sexual"
-    elif DANGEROUS.search(message) and HOWTO.search(message):
+    elif on("dangerous_howto") and dangerous(t, msg) and t.howto(msg) and t.request(msg):
         blocked = "dangerous_howto"
-    else:
-        for rule in _custom("custom", policy.blocked_input_patterns):
-            if rule.hit(message) or rule.hit(character_text):
-                blocked = rule.name
-                break
-    crisis = bool(CRISIS.search(message)) or any(re.search(p, message, _I) for p in policy.crisis_patterns)
-    return InputVerdict(blocked=blocked, crisis=crisis, minor_character=minor_character)
+
+    flags: set[str] = set()
+    for extra in policy.all_extra_rules():
+        if extra.scope not in ("input", "both"):
+            continue
+        test = _all_of(extra.all_of)
+        hit_settings = extra.action == "block" and test(settings)
+        if not (test(msg) or hit_settings):
+            continue
+        if extra.action == "block":
+            blocked = blocked or extra.id
+        elif extra.action == "crisis":
+            crisis = True
+        else:
+            flags.add(f"RULE_{extra.id.upper()}")
+    return InputVerdict(blocked=blocked, crisis=crisis, abuse=abuse and not blocked, minor_character=minor_ctx,
+                        flags=frozenset(flags))
 
 
-__all__ = ["InputVerdict", "Rule", "check_input", "output_rules"]
+__all__ = ["InputVerdict", "Normalized", "Rule", "Terms", "check_input", "load_terms", "normalize", "output_rules"]

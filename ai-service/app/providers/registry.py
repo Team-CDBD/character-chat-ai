@@ -73,6 +73,7 @@ def build_adapter(settings: Settings, provider: ModelProvider | None = None) -> 
         max_concurrency=settings.provider_max_concurrency,
         counter=build_counter(settings, provider),
         count_model=settings.chat_model,
+        background_aging=settings.provider_background_aging_seconds,
     )
     log.info("token counting: %s", adapter.token_count_source)
     return adapter

@@ -2583,6 +2583,44 @@
         ],
         "title": "ReplyInput"
       },
+      "SafetyNotice": {
+        "properties": {
+          "crisis": {
+            "type": "boolean",
+            "title": "Crisis",
+            "description": "the user's message carries self-harm / suicide signals",
+            "default": false
+          },
+          "abuse": {
+            "type": "boolean",
+            "title": "Abuse",
+            "description": "the user tells of sexual abuse or exploitation",
+            "default": false
+          },
+          "blocked": {
+            "type": "boolean",
+            "title": "Blocked",
+            "description": "the answer was stopped by the output rules and ends with a fallback sentence; done.text is what was actually sent",
+            "default": false
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message",
+            "description": "help text to show next to the bubble (crisis / abuse); null when none is configured or none applies"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SafetyNotice",
+        "description": "Safety information for the BE, shown **outside** the character's bubble (banner / card). Present only when\nsomething applies; absent otherwise. How often to show ``message`` (e.g. at most once per N turns) is the BE's\nproduct decision (docs/be-contract-v2.md 안전 정책)."
+      },
       "Scope": {
         "properties": {
           "chatRoomId": {
@@ -2860,6 +2898,16 @@
             "type": "string",
             "title": "Message",
             "default": ""
+          },
+          "safety": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SafetyNotice"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,

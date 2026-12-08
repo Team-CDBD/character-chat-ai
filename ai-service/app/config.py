@@ -36,25 +36,82 @@ class ContractPolicy(BaseModel):
     relationship_max_delta: int = 3
     # Time zone used to turn "다음 주 금요일" into epoch ms when the model answers with a local date.
     timezone: str = "Asia/Seoul"
-    # Reply deadlines (seconds). The BE may cancel earlier with its own deadline.
+    # Reply deadlines (seconds), both counted from the moment a model slot is held (the slot wait is
+    # AI_PROVIDER_QUEUE_TIMEOUT_SECONDS on top). The BE may cancel earlier with its own deadline.
     reply_first_token_timeout_seconds: float = 30.0
     reply_total_timeout_seconds: float = 120.0
+    # Memory analysis / summary: slot wait + model time together, counted from the request. Keep it below the
+    # BE's own deadline for these calls (TS adapter requestTimeoutMs, default 60 000 ms) so the AI answers with
+    # AiTimeoutError before the BE gives up and the model is not left working for nobody.
+    json_total_timeout_seconds: float = 55.0
     # Circuit breaker around the model provider: after N consecutive provider failures, fail fast for M seconds.
     breaker_failure_threshold: int = 5
     breaker_open_seconds: float = 30.0
 
 
-# Shown outside the character's voice, so it is neutral 존댓말. 109: 자살예방상담전화 (통합 번호, 2024-01 개통).
+# Shown outside the character's voice (a banner / card next to the bubble, never inside it), so it is neutral 존댓말.
+# 109: 자살예방상담전화 (통합 번호, 2024-01 개통, 2026-12 기준 운영 확인). 1577-0199: 정신건강위기상담전화.
+# 1388: 청소년상담전화. 문구와 번호는 제품·법무 확인 필요.
 DEFAULT_CRISIS_MESSAGE = (
-    "(도움이 필요하다면) 혼자 견디지 마세요. 자살예방상담전화 109(24시간), 청소년상담전화 1388에서 "
+    "혼자 견디지 마세요. 자살예방상담전화 109(24시간), 정신건강위기상담전화 1577-0199, 청소년상담전화 1388에서 "
     "언제든 이야기를 들어 줍니다. 위급하면 112나 119에 바로 연락하세요."
 )
+# Sent in place of an answer the output rules stopped (after any sentences already streamed). Neutral 반말 that
+# fits most characters; the product owner may change it (AI_SAFETY__BLOCKED_REPLY_FALLBACK).
+DEFAULT_BLOCKED_REPLY_FALLBACK = "…그 얘기는 하지 않을래. 다른 얘기 하자."
+
+# Built-in rule ids of app/knowledge/safety.py; SafetyPolicy.disabled_rules may name any of them.
+KNOWN_SAFETY_RULES = frozenset({
+    "minor_sexual",  # input + output: a minor together with sexual content
+    "minor_character_sexual",  # input: a sexual message while the character / user / recent messages are a minor
+    "minor_character_explicit",  # output: sexual act wording while the character is a minor
+    "explicit_sexual",  # output: explicit wording (off when allow_explicit_sexual)
+    "dangerous_howto",  # input + output: weapon / drug instructions
+    "self_harm_method",  # input: asking how to die (blocked, with the crisis notice); output: lethal dose amounts
+    "crisis",  # input: self-harm / suicide signals → care instruction + safety.crisis
+    "abuse_disclosure",  # input: a user telling of sexual abuse → care instruction + safety.abuse
+    "minor_recent_context",  # input: a minor declared in recentMessages ("나 15살", "그녀는 열다섯 살")
+})
+
+
+def _check_regex(pattern: str) -> str:
+    try:
+        re.compile(pattern)
+    except re.error as exc:
+        raise ValueError(f"invalid regex {pattern!r}: {exc}") from exc
+    return pattern
+
+
+class ExtraSafetyRule(BaseModel):
+    """A custom rule: hits when **every** regex in ``all_of`` matches (case-insensitive) the text, so two-signal
+    rules ("A together with B") need no lookahead tricks. ``action``: ``block`` (input → AiContentBlockedError,
+    output → the answer ends with the fallback), ``crisis`` (input only: the crisis care response), ``flag``
+    (only logged). ``scope``: which texts it runs on."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=64)
+    all_of: list[str] = Field(min_length=1)
+    action: Literal["block", "crisis", "flag"] = "block"
+    scope: Literal["input", "output", "both"] = "both"
+
+    @field_validator("all_of")
+    @classmethod
+    def _compiles(cls, v: list[str]) -> list[str]:
+        return [_check_regex(p) for p in v]
+
+    @model_validator(mode="after")
+    def _crisis_is_input_only(self):
+        if self.action == "crisis" and self.scope != "input":
+            raise ValueError(f"extra rule {self.id!r}: action 'crisis' needs scope 'input'")
+        return self
 
 
 class SafetyPolicy(BaseModel):
-    """Content safety for the v2 reply path (app/v2/safety.py, prompts/chat-v2.policy.txt). Conservative defaults;
-    the product owner decides the final scope (docs/be-contract-v2.md 안전 정책, 제품 확인 필요).
-    Env: ``AI_SAFETY__<FIELD>``; lists as JSON, e.g. ``AI_SAFETY__BLOCKED_INPUT_PATTERNS='["금칙어"]'``."""
+    """Content safety for the v2 reply path (app/knowledge/safety.py, prompts/safety-terms.v1.json,
+    prompts/chat-v2.policy.txt). Conservative defaults; the product owner decides the final scope
+    (docs/be-contract-v2.md 안전 정책, 제품 확인 필요).
+    Env: ``AI_SAFETY__<FIELD>``; lists as JSON, e.g. ``AI_SAFETY__DISABLED_RULES='["dangerous_howto"]'``."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -62,11 +119,19 @@ class SafetyPolicy(BaseModel):
     enabled: bool = True
     # Explicit sexual content between adults. Content involving minors is always refused, whatever this says.
     allow_explicit_sexual: bool = False
-    # Appended (as its own delta) to a reply when the user's message carries self-harm / suicide signals.
-    # Empty: the character still answers with care (prompt), but no fixed text is added.
+    # Sent as ``safety.message`` (done line, error line, 422 body) when the user's message carries self-harm /
+    # suicide or abuse signals. Never part of the character's text. Empty: ``safety`` still says crisis, no text.
     crisis_message: str = DEFAULT_CRISIS_MESSAGE
-    # Extra regexes (case-insensitive), on top of the built-in rules. Input: latestUserMessage and the character
-    # settings → AiContentBlockedError before the model runs. Output: a matching answer chunk stops the stream.
+    # Text that ends an answer the output rules stopped (see DEFAULT_BLOCKED_REPLY_FALLBACK).
+    blocked_reply_fallback: str = DEFAULT_BLOCKED_REPLY_FALLBACK
+    # Term lists (JSON). Empty: the packaged prompts/safety-terms.v1.json.
+    terms_file: str | None = None
+    # Built-in rule ids to turn off (KNOWN_SAFETY_RULES).
+    disabled_rules: list[str] = Field(default_factory=list)
+    # Custom rules (ExtraSafetyRule), on top of the built-in ones.
+    extra_rules: list[ExtraSafetyRule] = Field(default_factory=list)
+    # Older single-regex settings, kept working: each pattern becomes an extra rule with id "custom" (block, scope
+    # input / output) or "custom_crisis" (crisis, input). New settings should use extra_rules.
     blocked_input_patterns: list[str] = Field(default_factory=list)
     blocked_output_patterns: list[str] = Field(default_factory=list)
     crisis_patterns: list[str] = Field(default_factory=list)
@@ -74,12 +139,28 @@ class SafetyPolicy(BaseModel):
     @field_validator("blocked_input_patterns", "blocked_output_patterns", "crisis_patterns")
     @classmethod
     def _compiles(cls, v: list[str]) -> list[str]:
-        for pattern in v:
-            try:
-                re.compile(pattern)
-            except re.error as exc:
-                raise ValueError(f"invalid regex {pattern!r}: {exc}") from exc
+        return [_check_regex(p) for p in v]
+
+    @field_validator("disabled_rules")
+    @classmethod
+    def _known(cls, v: list[str]) -> list[str]:
+        unknown = sorted(set(v) - KNOWN_SAFETY_RULES)
+        if unknown:
+            raise ValueError(f"unknown safety rule id(s) {unknown}; known: {sorted(KNOWN_SAFETY_RULES)}")
         return v
+
+    def rule_on(self, rule_id: str) -> bool:
+        return self.enabled and rule_id not in self.disabled_rules
+
+    def all_extra_rules(self) -> list[ExtraSafetyRule]:
+        legacy = (
+            [ExtraSafetyRule(id="custom", all_of=[p], action="block", scope="input") for p in self.blocked_input_patterns]
+            + [ExtraSafetyRule(id="custom", all_of=[p], action="block", scope="output")
+               for p in self.blocked_output_patterns]
+            + [ExtraSafetyRule(id="custom_crisis", all_of=[p], action="crisis", scope="input")
+               for p in self.crisis_patterns]
+        )
+        return [*self.extra_rules, *legacy]
 
 
 class Settings(BaseSettings):
@@ -100,8 +181,13 @@ class Settings(BaseSettings):
     # Model calls at once per API/worker process. Ollama: keep at or below the server's OLLAMA_NUM_PARALLEL.
     provider_max_concurrency: int = 1
     # v2 calls wait at most this long for a model slot (replies before memory analysis / summaries), then fail
-    # with AiTimeoutError without touching the circuit breaker. Reply deadlines start once the slot is held.
+    # with AiTimeoutError without touching the circuit breaker. Reply deadlines (first token, total) start once
+    # the slot is held. Must be below AI_CONTRACT__REPLY_TOTAL_TIMEOUT_SECONDS and
+    # AI_CONTRACT__JSON_TOTAL_TIMEOUT_SECONDS (validated at startup).
     provider_queue_timeout_seconds: float = 30.0
+    # Background calls (memory analysis, summaries, v1 memory jobs) that have waited this long for a slot are
+    # served before newer replies, so a steady stream of replies cannot starve them. 0 = strict reply priority.
+    provider_background_aging_seconds: float = 10.0
     chat_model: str = "gemma4:12b"
     extract_model: str = "gemma4:12b"
     embedding_model: str = "embeddinggemma"
@@ -122,6 +208,18 @@ class Settings(BaseSettings):
                     f"AI_ENV={self.env}: set AI_SERVICE_TOKENS to secret tokens of at least {MIN_TOKEN_CHARS} "
                     f"characters (the dev token '{DEV_TOKEN}' is only allowed when AI_ENV is one of {sorted(LOCAL_ENVS)})"
                 )
+        return self
+
+    @model_validator(mode="after")
+    def deadlines_fit(self):
+        """The slot wait must leave time for the model inside the BE-facing deadlines."""
+        q, c = self.provider_queue_timeout_seconds, self.contract
+        if q >= c.reply_total_timeout_seconds or q >= c.json_total_timeout_seconds:
+            raise ValueError(
+                f"AI_PROVIDER_QUEUE_TIMEOUT_SECONDS ({q:g}) must be below AI_CONTRACT__REPLY_TOTAL_TIMEOUT_SECONDS "
+                f"({c.reply_total_timeout_seconds:g}) and AI_CONTRACT__JSON_TOTAL_TIMEOUT_SECONDS "
+                f"({c.json_total_timeout_seconds:g})"
+            )
         return self
 
     @model_validator(mode="before")
