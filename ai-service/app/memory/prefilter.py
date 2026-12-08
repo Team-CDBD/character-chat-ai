@@ -21,6 +21,11 @@ _SIGNALS = re.compile(
 )
 
 
+def has_signal(text: str | None) -> bool:
+    """Time, promise or personal-fact keyword (used for character lines that a user reply may confirm)."""
+    return bool(text and _SIGNALS.search(text))
+
+
 def worth_extracting(user_text: str | None, assistant_text: str, min_chars: int = 12) -> bool:
     text = (user_text or "").strip()
     if not text:

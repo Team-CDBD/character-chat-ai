@@ -15,6 +15,7 @@ from app.providers.base import (
     PromptMessage,
     ProviderError,
     ProviderTimeout,
+    Truncated,
     Usage,
     estimate_tokens,
 )
@@ -54,7 +55,7 @@ class OllamaProvider:
 
     async def stream_chat(
         self, messages: list[PromptMessage], params: ChatParams
-    ) -> AsyncIterator[str | Usage]:
+    ) -> AsyncIterator[str | Usage | Truncated]:
         payload = self._payload(messages, params)
         payload["stream"] = True
         has_text = False
@@ -72,9 +73,13 @@ class OllamaProvider:
                         has_text = True
                         yield content
                     if data["done"]:
-                        self._check_terminal(data)
+                        truncated = params.allow_truncation and data.get("done_reason") == "length"
+                        if not truncated:
+                            self._check_terminal(data)
                         if not has_text:
                             raise ProviderError("empty Ollama response")
+                        if truncated:
+                            yield Truncated()
                         if "prompt_eval_count" in data and "eval_count" in data:
                             yield Usage(params.model, data["prompt_eval_count"], data["eval_count"])
                         return

@@ -1,14 +1,16 @@
 """Output Policy (plan §05).
 
-Text is buffered to a sentence boundary and checked *before* it is sent. In the MVP the
-role-break / speech-style checks only produce metrics flags; ``blocked`` is reserved for
-hard safety rules (none configured yet).
+Text is buffered to a sentence boundary and checked *before* it is sent. The role-break / speech-style
+checks only produce metrics flags. Hard safety rules (``rules``, built by app/knowledge/safety.py for the v2
+reply path) block: the chunk is never sent and :class:`PolicyBlocked` stops the stream.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Protocol
 
 _SENTENCE_END = re.compile(r"([.!?。…~]+[\"'”’)]?\s+|\n)")
 _ROLE_BREAK = re.compile(r"(저는\s*AI|나는\s*AI|AI\s*(로서|라서|이기\s*때문)|언어\s*모델|인공지능\s*(이라|으로서))")
@@ -22,14 +24,27 @@ class PolicyVerdict:
     flags: set[str] = field(default_factory=set)
 
 
+class BlockRule(Protocol):
+    name: str
+
+    def hit(self, text: str) -> bool: ...
+
+
 class ChunkPolicy:
-    def __init__(self, *, expects_banmal: bool) -> None:
+    def __init__(self, *, expects_banmal: bool, rules: Sequence[BlockRule] = ()) -> None:
         self.expects_banmal = expects_banmal
+        self.rules = tuple(rules)
         self.buffer = ""
         self.flags: set[str] = set()
+        self.emitted_any = False
 
     def _check(self, text: str) -> PolicyVerdict:
         verdict = PolicyVerdict()
+        for rule in self.rules:
+            if rule.hit(text):
+                verdict.blocked = True
+                verdict.flags.add(f"BLOCKED_{rule.name.upper()}")
+                break
         if _ROLE_BREAK.search(text):
             verdict.flags.add("ROLE_BREAK")
         if self.expects_banmal:
@@ -55,17 +70,26 @@ class ChunkPolicy:
             self.buffer = self.buffer[m.end() :]
         passed: list[str] = []
         for chunk in ready:
-            if self._check(chunk).blocked:
-                raise PolicyBlocked("chunk blocked")
+            self._gate(chunk)
             passed.append(chunk)
+        self.emitted_any = self.emitted_any or bool(passed)
         return passed
 
-    def flush(self) -> list[str]:
+    def _gate(self, chunk: str) -> None:
+        verdict = self._check(chunk)
+        if verdict.blocked:
+            raise PolicyBlocked("chunk blocked: " + ", ".join(sorted(f for f in verdict.flags if f.startswith("BLOCKED_"))))
+
+    def flush(self, *, drop_partial: bool = False) -> list[str]:
+        """Release what is left. ``drop_partial``: the answer was cut at the output limit, so an unfinished last
+        sentence is dropped (kept when it is the whole answer)."""
         if not self.buffer:
             return []
         chunk, self.buffer = self.buffer, ""
-        if self._check(chunk).blocked:
-            raise PolicyBlocked("chunk blocked")
+        if drop_partial and self.emitted_any and not _SENTENCE_END.search(chunk + " "):
+            self.flags.add("TRUNCATED_TAIL_DROPPED")
+            return []
+        self._gate(chunk)
         return [chunk]
 
     def check_final(self, text: str) -> PolicyVerdict:

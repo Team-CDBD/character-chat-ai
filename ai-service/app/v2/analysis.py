@@ -9,17 +9,19 @@ or decides ids; code does (plan 핵심 결정 ③ "모델은 제안, 코드가 �
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any
 
 from app.config import ContractPolicy
 from app.knowledge.prompts import load
-from app.memory.prefilter import worth_extracting
+from app.memory.prefilter import has_signal, worth_extracting
 from app.providers.base import ChatParams, PromptMessage, ProviderError
 from app.services import Services
-from app.v2.common import format_local, now_ms, parse_local, to_usage
+from app.v2.common import format_local, json_input_budget, now_ms, parse_local, to_usage
 from app.v2.errors import AiError, AiInvalidInputError, AiProviderError, from_provider
 from app.v2.schemas import (
     MEMORY_KINDS,
+    ActiveMemory,
     AnalysisInput,
     AnalysisResult,
     CandidateBatch,
@@ -27,12 +29,14 @@ from app.v2.schemas import (
     ExistingEventRef,
     MemoryCandidate,
     NewEventRef,
+    OpenEvent,
     OpenEventOp,
     RelationshipDelta,
 )
 
 log = logging.getLogger(__name__)
 PROMPT = "extract-v2"
+MAX_OUTPUT_TOKENS = 1200
 
 
 def check_input(inp: AnalysisInput) -> None:
@@ -45,26 +49,38 @@ def check_input(inp: AnalysisInput) -> None:
 
 
 def needs_model(inp: AnalysisInput, min_chars: int) -> bool:
-    """Pre-filter (plan §07): skip the model when nothing in the range can hold a memory. With speaker roles only
-    user lines count; without them every line is checked (a character line can still hold a shared event)."""
+    """Pre-filter (plan §07): skip the model when nothing in the range can hold a memory. With speaker roles user
+    lines count, and so does a character line with a time / promise signal that a later user line answers
+    ("내일 7시에 영화 볼래?" + "응 좋아" is a promise). Without roles every line is checked."""
     msgs = inp.source.messages
-    if any(m.role for m in msgs):
-        msgs = [m for m in msgs if m.role == "USER"]
-    return any(worth_extracting(m.content, "", min_chars=min_chars) for m in msgs)
+    if not any(m.role for m in msgs):
+        return any(worth_extracting(m.content, "", min_chars=min_chars) for m in msgs)
+    users = [m for m in msgs if m.role == "USER"]
+    if any(worth_extracting(m.content, "", min_chars=min_chars) for m in users):
+        return True
+    return any(
+        m.role == "CHARACTER" and has_signal(m.content) and any(u.sequence > m.sequence for u in users) for m in msgs
+    )
 
 
 def axes_of(inp: AnalysisInput, cfg: ContractPolicy) -> list[str]:
     return list(inp.materials.relationship) or list(cfg.relationship_axes)
 
 
-def build_messages(inp: AnalysisInput, cfg: ContractPolicy, now: int) -> list[PromptMessage]:
+def build_messages(
+    inp: AnalysisInput,
+    cfg: ContractPolicy,
+    now: int,
+    memories: list[ActiveMemory] | None = None,
+    open_events: list[OpenEvent] | None = None,
+) -> list[PromptMessage]:
     tz = cfg.timezone
     speaker = {"USER": "사용자", "CHARACTER": "캐릭터", "SCENE": "장면", None: "?"}
     lines = [f"[{m.sequence}] ({speaker[m.role]}) {m.content}" for m in sorted(inp.source.messages, key=lambda m: m.sequence)]
-    mems = [f"- id={m.id} [{m.kind}] {m.content}" for m in inp.materials.memories]
+    mems = [f"- id={m.id} [{m.kind}] {m.content}" for m in (inp.materials.memories if memories is None else memories)]
     events = [
         f"- id={e.id} {e.content}" + (f" (기한 {format_local(e.dueAt, tz, with_time=False)})" if e.dueAt else "")
-        for e in inp.materials.unfinishedEvents
+        for e in (inp.materials.unfinishedEvents if open_events is None else open_events)
     ]
     rel = ", ".join(f"{k}={v:g}" for k, v in inp.materials.relationship.items()) or ", ".join(
         f"{k}=(초기값)" for k in cfg.relationship_axes)
@@ -79,6 +95,35 @@ def build_messages(inp: AnalysisInput, cfg: ContractPolicy, now: int) -> list[Pr
         "<messages>", *lines, "</messages>",
     ])
     return [PromptMessage("system", load(PROMPT)), PromptMessage("user", user)]
+
+
+def fit_messages(sv: Services, inp: AnalysisInput, now: int) -> list[PromptMessage]:
+    """Prompt within the input budget. Over it, active memories go first (lowest importance, then the last
+    listed), then open events (last listed first); the model can then not supersede or close what it no longer
+    sees, which only costs a missed update. Messages are never cut: if they alone do not fit, the BE must send a
+    smaller range (:class:`AiInvalidInputError`)."""
+    cfg = sv.settings.contract
+    budget = json_input_budget(sv, MAX_OUTPUT_TOKENS)
+    memories = sorted(inp.materials.memories, key=lambda m: -(m.importance if m.importance is not None else -1))
+    events = list(inp.materials.unfinishedEvents)
+
+    def total(msgs: list[PromptMessage]) -> int:
+        return sum(sv.provider.count_tokens(m.content) for m in msgs)
+
+    msgs = build_messages(inp, cfg, now, memories, events)
+    if total(msgs) <= budget:
+        return msgs
+    if total(build_messages(inp, cfg, now, [], [])) > budget:
+        raise AiInvalidInputError(f"source messages do not fit the {budget}-token analysis budget; send fewer messages")
+    while memories and total(msgs) > budget:
+        memories.pop()
+        msgs = build_messages(inp, cfg, now, memories, events)
+    while events and total(msgs) > budget:
+        events.pop()
+        msgs = build_messages(inp, cfg, now, memories, events)
+    log.info("analysis %s: left out %d memories and %d open events to fit the budget", inp.scope.chatRoomId,
+             len(inp.materials.memories) - len(memories), len(inp.materials.unfinishedEvents) - len(events))
+    return msgs
 
 
 # ---------------------------------------------------------------- sanitize
@@ -226,7 +271,7 @@ def sanitize(raw: dict[str, Any], inp: AnalysisInput, cfg: ContractPolicy) -> tu
         axes = set(axes_of(inp, cfg))
         values: dict[str, int] = {}
         for axis, v in (rel.get("delta") or {}).items() if isinstance(rel.get("delta"), dict) else []:
-            n = _int(v) if not isinstance(v, float) else round(v)
+            n = _int(v) if not isinstance(v, float) else (round(v) if math.isfinite(v) else None)
             if axis not in axes or n is None:
                 dropped.append(f"relationship: unknown axis or value {axis!r}")
                 continue
@@ -251,15 +296,20 @@ async def extract(sv: Services, inp: AnalysisInput) -> AnalysisResult:
     model = sv.settings.extract_model
     if not needs_model(inp, sv.settings.tuning.memory.prefilter_min_chars):
         return AnalysisResult(candidates=CandidateBatch(), usage=to_usage(sv, "MEMORY_EXTRACTION", None, model))
+    messages = fit_messages(sv, inp, inp.now or now_ms())
+    params = ChatParams(model=model, temperature=0.0, max_output_tokens=MAX_OUTPUT_TOKENS)
     sv.breaker.before_call()
-    messages = build_messages(inp, cfg, inp.now or now_ms())
-    params = ChatParams(model=model, temperature=0.0, max_output_tokens=1200)
     try:
-        raw, usage = await sv.provider.complete_json(messages, params, PROMPT)
+        raw, usage = await sv.provider.complete_json(
+            messages, params, PROMPT, priority="background", queue_timeout=sv.settings.provider_queue_timeout_seconds
+        )
     except (AiError, ProviderError, TimeoutError) as exc:
         err = from_provider(exc)
         sv.breaker.record(err)
         raise err from exc
+    except BaseException:
+        sv.breaker.release()
+        raise
     sv.breaker.record(None)
     if not isinstance(raw, dict):
         raise AiProviderError("extraction answer is not a JSON object")

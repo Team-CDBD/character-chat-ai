@@ -721,15 +721,18 @@
         "properties": {
           "id": {
             "type": "string",
+            "maxLength": 200,
             "title": "Id"
           },
           "kind": {
             "type": "string",
+            "maxLength": 200,
             "title": "Kind",
             "default": ""
           },
           "content": {
             "type": "string",
+            "maxLength": 1000,
             "title": "Content",
             "default": ""
           },
@@ -810,7 +813,11 @@
             "additionalProperties": {
               "type": "number"
             },
+            "propertyNames": {
+              "maxLength": 100
+            },
             "type": "object",
+            "maxProperties": 20,
             "title": "Relationship"
           },
           "memories": {
@@ -818,6 +825,7 @@
               "$ref": "#/components/schemas/ActiveMemory"
             },
             "type": "array",
+            "maxItems": 200,
             "title": "Memories"
           },
           "unfinishedEvents": {
@@ -825,6 +833,7 @@
               "$ref": "#/components/schemas/OpenEvent"
             },
             "type": "array",
+            "maxItems": 100,
             "title": "Unfinishedevents"
           }
         },
@@ -839,6 +848,7 @@
           },
           "content": {
             "type": "string",
+            "maxLength": 4000,
             "title": "Content"
           },
           "role": {
@@ -889,9 +899,14 @@
           },
           "answerSelections": {
             "additionalProperties": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 200
+            },
+            "propertyNames": {
+              "maxLength": 200
             },
             "type": "object",
+            "maxProperties": 100,
             "title": "Answerselections"
           },
           "messages": {
@@ -899,6 +914,7 @@
               "$ref": "#/components/schemas/AnalysisMessage"
             },
             "type": "array",
+            "maxItems": 100,
             "title": "Messages"
           }
         },
@@ -1317,23 +1333,27 @@
         "properties": {
           "name": {
             "type": "string",
+            "maxLength": 100,
             "minLength": 1,
             "title": "Name"
           },
           "introduction": {
             "type": "string",
+            "maxLength": 4000,
             "title": "Introduction",
             "default": ""
           },
           "personality": {
             "type": "string",
+            "maxLength": 4000,
             "title": "Personality",
             "default": ""
           },
           "speechStyle": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 4000
               },
               {
                 "type": "null"
@@ -1344,7 +1364,8 @@
           "background": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 4000
               },
               {
                 "type": "null"
@@ -1354,13 +1375,15 @@
           },
           "relationshipToUser": {
             "type": "string",
+            "maxLength": 4000,
             "title": "Relationshiptouser",
             "default": ""
           },
           "additionalSettings": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 4000
               },
               {
                 "type": "null"
@@ -1743,6 +1766,7 @@
         "properties": {
           "content": {
             "type": "string",
+            "maxLength": 1000,
             "title": "Content"
           },
           "dueAt": {
@@ -1771,7 +1795,11 @@
             "additionalProperties": {
               "type": "number"
             },
+            "propertyNames": {
+              "maxLength": 100
+            },
             "type": "object",
+            "maxProperties": 20,
             "title": "Relationship"
           },
           "memories": {
@@ -1779,6 +1807,7 @@
               "$ref": "#/components/schemas/GenerationMemory"
             },
             "type": "array",
+            "maxItems": 50,
             "title": "Memories"
           },
           "unfinishedEvents": {
@@ -1786,6 +1815,7 @@
               "$ref": "#/components/schemas/GenerationEvent"
             },
             "type": "array",
+            "maxItems": 50,
             "title": "Unfinishedevents"
           }
         },
@@ -1796,10 +1826,12 @@
         "properties": {
           "kind": {
             "type": "string",
+            "maxLength": 200,
             "title": "Kind"
           },
           "content": {
             "type": "string",
+            "maxLength": 1000,
             "title": "Content"
           },
           "importance": {
@@ -2249,10 +2281,12 @@
         "properties": {
           "id": {
             "type": "string",
+            "maxLength": 200,
             "title": "Id"
           },
           "content": {
             "type": "string",
+            "maxLength": 1000,
             "title": "Content",
             "default": ""
           },
@@ -2350,13 +2384,15 @@
         "properties": {
           "name": {
             "type": "string",
+            "maxLength": 100,
             "minLength": 1,
             "title": "Name"
           },
           "age": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 200
               },
               {
                 "type": "null"
@@ -2367,7 +2403,8 @@
           "role": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 200
               },
               {
                 "type": "null"
@@ -2378,7 +2415,8 @@
           "relationshipNotes": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 4000
               },
               {
                 "type": "null"
@@ -2389,7 +2427,8 @@
           "description": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 4000
               },
               {
                 "type": "null"
@@ -2421,6 +2460,7 @@
           },
           "content": {
             "type": "string",
+            "maxLength": 4000,
             "title": "Content"
           }
         },
@@ -2463,6 +2503,7 @@
         "properties": {
           "requestId": {
             "type": "string",
+            "maxLength": 200,
             "minLength": 1,
             "title": "Requestid"
           },
@@ -2483,13 +2524,15 @@
           },
           "firstScene": {
             "type": "string",
+            "maxLength": 4000,
             "title": "Firstscene",
             "default": ""
           },
           "summary": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 8000
               },
               {
                 "type": "null"
@@ -2502,10 +2545,12 @@
               "$ref": "#/components/schemas/RecentMessage"
             },
             "type": "array",
+            "maxItems": 100,
             "title": "Recentmessages"
           },
           "latestUserMessage": {
             "type": "string",
+            "maxLength": 2000,
             "title": "Latestusermessage"
           },
           "memory": {
@@ -2519,9 +2564,11 @@
           },
           "previousCandidates": {
             "items": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 4000
             },
             "type": "array",
+            "maxItems": 10,
             "title": "Previouscandidates"
           }
         },
@@ -2540,10 +2587,12 @@
         "properties": {
           "chatRoomId": {
             "type": "string",
+            "maxLength": 200,
             "title": "Chatroomid"
           },
           "conversationCycle": {
             "type": "string",
+            "maxLength": 200,
             "title": "Conversationcycle"
           }
         },
@@ -2580,7 +2629,8 @@
           "previousSummary": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 8000
               },
               {
                 "type": "null"
@@ -2593,6 +2643,7 @@
               "$ref": "#/components/schemas/SummaryMessage"
             },
             "type": "array",
+            "maxItems": 200,
             "minItems": 1,
             "title": "Messages"
           }
@@ -2644,6 +2695,7 @@
           },
           "content": {
             "type": "string",
+            "maxLength": 4000,
             "title": "Content"
           }
         },

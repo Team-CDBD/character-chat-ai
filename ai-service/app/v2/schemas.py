@@ -9,6 +9,9 @@ JSON over HTTP (api-ai.md §1 "별도 서비스로 나누게 되면 같은 값�
 
 Inputs ignore unknown fields so the BE can add fields without breaking the AI (tolerant reader). Outputs carry
 exactly the spec's fields.
+
+Inputs carry size limits (characters / items, the ``MAX_*`` constants below, docs/be-contract-v2.md 입력 상한) so
+one request cannot blow the model context or the server's memory; the token budget is checked again per call.
 """
 
 from __future__ import annotations
@@ -20,6 +23,30 @@ from pydantic import BaseModel, ConfigDict, Field
 CONTRACT_VERSION = "2.0"
 
 EpochMs = Annotated[int, Field(ge=0, description="Unix epoch milliseconds")]
+Finite = Annotated[float, Field(allow_inf_nan=False)]
+
+# Input limits. Characters for text, items for lists. Generous next to the token budget (≈7k tokens ≈ 10k Korean
+# characters): they stop abuse and bugs; the per-call budget check decides what actually fits.
+MAX_ID = 200
+MAX_NAME = 100
+MAX_SHORT = 200  # persona age / role, memory kind
+MAX_FIELD = 4000  # one character / persona setting, first scene, one message, one previous candidate
+MAX_LATEST_MESSAGE = 2000
+MAX_SUMMARY = 8000
+MAX_MEMORY_TEXT = 1000  # one memory / event content
+MAX_RECENT_MESSAGES = 100
+MAX_REPLY_MEMORIES = 50
+MAX_REPLY_EVENTS = 50
+MAX_PREVIOUS_CANDIDATES = 10
+MAX_ANALYSIS_MESSAGES = 100
+MAX_ACTIVE_MEMORIES = 200
+MAX_OPEN_EVENTS = 100
+MAX_SUMMARY_MESSAGES = 200
+MAX_AXES = 20
+
+Id = Annotated[str, Field(max_length=MAX_ID)]
+Text = Annotated[str, Field(max_length=MAX_FIELD)]
+Relationship = Annotated[dict[Annotated[str, Field(max_length=MAX_NAME)], Finite], Field(max_length=MAX_AXES)]
 ReplyPurpose = Literal["REPLY", "RETRY", "REGENERATE"]
 UsagePurpose = Literal["REPLY", "RETRY", "REGENERATE", "MEMORY_EXTRACTION", "SUMMARY", "EMBEDDING"]
 MemoryKind = Literal["USER_FACT", "SCHEDULE", "SHARED_EVENT", "RELATIONSHIP_EVENT"]
@@ -50,8 +77,8 @@ class Usage(Out):
 
 
 class Scope(In):
-    chatRoomId: str
-    conversationCycle: str
+    chatRoomId: Id
+    conversationCycle: Id
 
 
 class ErrorBody(Out):
@@ -65,61 +92,61 @@ class ErrorBody(Out):
 
 
 class CharacterSettings(In):
-    name: str = Field(min_length=1)
-    introduction: str = ""
-    personality: str = ""
-    speechStyle: str | None = None
-    background: str | None = None
-    relationshipToUser: str = ""
-    additionalSettings: str | None = None
+    name: str = Field(min_length=1, max_length=MAX_NAME)
+    introduction: Text = ""
+    personality: Text = ""
+    speechStyle: Text | None = None
+    background: Text | None = None
+    relationshipToUser: Text = ""
+    additionalSettings: Text | None = None
 
 
 class Persona(In):
-    name: str = Field(min_length=1)
-    age: str | None = None
-    role: str | None = None
-    relationshipNotes: str | None = None
-    description: str | None = None
+    name: str = Field(min_length=1, max_length=MAX_NAME)
+    age: str | None = Field(None, max_length=MAX_SHORT)
+    role: str | None = Field(None, max_length=MAX_SHORT)
+    relationshipNotes: Text | None = None
+    description: Text | None = None
 
 
 class RecentMessage(In):
     sequence: int
     role: Literal["SCENE", "USER", "CHARACTER"]
-    content: str
+    content: Text
 
 
 class GenerationMemory(In):
-    kind: str
-    content: str
+    kind: str = Field(max_length=MAX_SHORT)
+    content: str = Field(max_length=MAX_MEMORY_TEXT)
     importance: int
     eventAt: EpochMs | None = None
 
 
 class GenerationEvent(In):
-    content: str
+    content: str = Field(max_length=MAX_MEMORY_TEXT)
     dueAt: EpochMs | None = None
 
 
 class GenerationMaterials(In):
-    relationship: dict[str, float] = Field(default_factory=dict)
-    memories: list[GenerationMemory] = Field(default_factory=list)
-    unfinishedEvents: list[GenerationEvent] = Field(default_factory=list)
+    relationship: Relationship = Field(default_factory=dict)
+    memories: list[GenerationMemory] = Field(default_factory=list, max_length=MAX_REPLY_MEMORIES)
+    unfinishedEvents: list[GenerationEvent] = Field(default_factory=list, max_length=MAX_REPLY_EVENTS)
 
 
 class ReplyInput(In):
-    requestId: str = Field(min_length=1)
+    requestId: str = Field(min_length=1, max_length=MAX_ID)
     purpose: ReplyPurpose
     character: CharacterSettings
     persona: Persona
-    firstScene: str = ""
-    summary: str | None = None
-    recentMessages: list[RecentMessage] = Field(default_factory=list)
-    latestUserMessage: str
+    firstScene: Text = ""
+    summary: str | None = Field(None, max_length=MAX_SUMMARY)
+    recentMessages: list[RecentMessage] = Field(default_factory=list, max_length=MAX_RECENT_MESSAGES)
+    latestUserMessage: str = Field(max_length=MAX_LATEST_MESSAGE)
     memory: GenerationMaterials = Field(default_factory=GenerationMaterials)
     now: EpochMs
     # Proposed addition (open question Q3): earlier candidates of the same message on REGENERATE, so the new
     # answer can differ from them. Optional; ignored when absent.
-    previousCandidates: list[str] = Field(default_factory=list)
+    previousCandidates: list[Text] = Field(default_factory=list, max_length=MAX_PREVIOUS_CANDIDATES)
 
 
 class DeltaChunk(Out):
@@ -151,35 +178,35 @@ class SourceRange(In):
 
 class AnalysisMessage(In):
     sequence: int
-    content: str
+    content: Text
     # Proposed in api-ai.md §3 ("role을 더하자고 제안"). Optional until the BE sends it.
     role: Literal["USER", "CHARACTER", "SCENE"] | None = None
 
 
 class AnalysisSource(In):
     sourceRange: SourceRange
-    answerSelections: dict[str, str] = Field(default_factory=dict)
-    messages: list[AnalysisMessage]
+    answerSelections: dict[Id, Id] = Field(default_factory=dict, max_length=MAX_ANALYSIS_MESSAGES)
+    messages: list[AnalysisMessage] = Field(max_length=MAX_ANALYSIS_MESSAGES)
 
 
 class ActiveMemory(In):
-    id: str
-    kind: str = ""
-    content: str = ""
+    id: Id
+    kind: str = Field("", max_length=MAX_SHORT)
+    content: str = Field("", max_length=MAX_MEMORY_TEXT)
     importance: int | None = None
     eventAt: EpochMs | None = None
 
 
 class OpenEvent(In):
-    id: str
-    content: str = ""
+    id: Id
+    content: str = Field("", max_length=MAX_MEMORY_TEXT)
     dueAt: EpochMs | None = None
 
 
 class AnalysisMaterials(In):
-    relationship: dict[str, float] = Field(default_factory=dict)
-    memories: list[ActiveMemory] = Field(default_factory=list)
-    unfinishedEvents: list[OpenEvent] = Field(default_factory=list)
+    relationship: Relationship = Field(default_factory=dict)
+    memories: list[ActiveMemory] = Field(default_factory=list, max_length=MAX_ACTIVE_MEMORIES)
+    unfinishedEvents: list[OpenEvent] = Field(default_factory=list, max_length=MAX_OPEN_EVENTS)
 
 
 class AnalysisInput(In):
@@ -248,13 +275,13 @@ class AnalysisResult(Out):
 class SummaryMessage(In):
     sequence: int
     role: Literal["USER", "CHARACTER", "SCENE"]
-    content: str
+    content: Text
 
 
 class SummarizeInput(In):
     scope: Scope
-    previousSummary: str | None = None
-    messages: list[SummaryMessage] = Field(min_length=1)
+    previousSummary: str | None = Field(None, max_length=MAX_SUMMARY)
+    messages: list[SummaryMessage] = Field(min_length=1, max_length=MAX_SUMMARY_MESSAGES)
 
 
 class SummarizeResult(Out):

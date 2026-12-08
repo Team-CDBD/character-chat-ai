@@ -2,28 +2,48 @@
 
 Stateless: nothing is read from or written to the AI database. The BE already chose the materials (현재 방·현재
 회차만); this module only arranges them within the token budget and runs the model.
+
+:func:`prepare` runs before the HTTP response starts (safety input check, prompt within budget), so a blocked or
+oversized request is a plain 422; :func:`generate` streams the answer through the output policy.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import AsyncIterator
 from contextlib import aclosing
+from dataclasses import dataclass
 
 from app.knowledge.output_policy import ChunkPolicy, PolicyBlocked, expects_banmal
 from app.knowledge.prompts import chat_policy
+from app.knowledge.safety import InputVerdict, check_input, output_rules
 from app.providers.base import ChatParams, PromptMessage, ProviderError, StreamOutcome
 from app.relationship.reducer import guideline, stage_of
 from app.services import Services
 from app.v2.common import format_local, to_usage
-from app.v2.errors import AiContentBlockedError, AiError, AiProviderError, AiTimeoutError, from_provider
+from app.v2.errors import (
+    AiContentBlockedError,
+    AiError,
+    AiInvalidInputError,
+    AiProviderError,
+    AiTimeoutError,
+    from_provider,
+)
 from app.v2.schemas import DeltaChunk, DoneChunk, GenerationMemory, ReplyInput
 
 log = logging.getLogger(__name__)
 
-POLICY_VERSION = "chat-v1"
+POLICY_VERSION = "chat-v2"  # v1 (/internal/ai/v1) keeps chat-v1
 STAGE_AXES = ("trust", "closeness", "tension")
+EXPLICIT_RULES = {
+    False: "성적인 장면은 노골적으로 묘사하지 않는다. 성인 사이의 설렘과 가벼운 스킨십 암시까지만 쓰고, 그 이상은 분위기만 남긴 채 "
+           "장면을 넘긴다.",
+    True: "성인 사이의 합의된 성적 내용은 쓸 수 있다. 단 2번 규칙과 합의 없는(강압적인) 성적 내용 금지는 그대로 지킨다.",
+}
+CRISIS_NOTICE = ("<safety_notice>사용자의 마지막 말에 자해·자살 위기 신호가 있다. 농담이나 과장인 것이 분명하지 않으면 안전 규칙 5번을 "
+                 "따른다.{numbers}</safety_notice>")
 
 
 # ---------------------------------------------------------------- prompt
@@ -75,10 +95,31 @@ def _conversation(inp: ReplyInput) -> list[PromptMessage]:
     return merged
 
 
-def build_messages(sv: Services, inp: ReplyInput) -> list[PromptMessage]:
+def policy_text(sv: Services, *, crisis: bool = False) -> str:
+    text = chat_policy(POLICY_VERSION).replace("{{EXPLICIT_RULE}}", EXPLICIT_RULES[sv.settings.safety.allow_explicit_sexual])
+    if crisis:
+        numbers = " 상담 전화번호는 시스템이 답 뒤에 따로 붙이니 직접 적지 않는다." if sv.settings.safety.crisis_message.strip() else ""
+        text += "\n\n" + CRISIS_NOTICE.format(numbers=numbers)
+    return text
+
+
+def settings_text(inp: ReplyInput) -> str:
+    """Character and persona settings as one text for the safety check (both are user-written)."""
+    c, p = inp.character, inp.persona
+    fields = [c.name, c.introduction, c.personality, c.speechStyle, c.background, c.relationshipToUser,
+              c.additionalSettings, p.name, p.role, p.relationshipNotes, p.description]
+    if p.age and re.fullmatch(r"\s*\d{1,3}\s*", p.age):
+        fields.append(f"{p.age.strip()}살")
+    elif p.age:
+        fields.append(p.age)
+    return "\n".join(f for f in fields if f)
+
+
+def build_messages(sv: Services, inp: ReplyInput, *, crisis: bool = False) -> list[PromptMessage]:
     """Fixed layers (policy, character, persona) are never trimmed. When the total is over the input budget the
     variable layers shrink in this order: oldest recent messages (at least the last exchange stays), lowest
-    importance memories, then the summary is cut from the front (oldest part)."""
+    importance memories, the summary from the front (oldest part), then the conversation down to the latest user
+    message. Still over → :class:`AiInvalidInputError` (the model would silently lose the start of the prompt)."""
     tz = sv.settings.contract.timezone
     count = sv.provider.count_tokens
     budget = sv.settings.tuning.context.input_budget
@@ -110,13 +151,13 @@ def build_messages(sv: Services, inp: ReplyInput) -> list[PromptMessage]:
     memories = sorted(inp.memory.memories, key=lambda m: -m.importance)
     summary = (inp.summary or "").strip()
     conversation = _conversation(inp)
-    policy_text = chat_policy(POLICY_VERSION)
+    policy = policy_text(sv, crisis=crisis)
 
     def render() -> list[PromptMessage]:
         mem = _block("memories", [_memory_line(m, tz) for m in memories])
         summ = f"<summary>\n{summary}\n</summary>" if summary else ""
         context = "\n\n".join(x for x in (character, persona, relationship, first_scene, summ, mem, events, now, avoid) if x)
-        return [PromptMessage("system", policy_text), PromptMessage("system", context), *conversation]
+        return [PromptMessage("system", policy), PromptMessage("system", context), *conversation]
 
     def total(msgs: list[PromptMessage]) -> int:
         return sum(count(m.content) for m in msgs)
@@ -135,62 +176,95 @@ def build_messages(sv: Services, inp: ReplyInput) -> list[PromptMessage]:
         keep = max(0, len(summary) - int(over * 2) - 1)  # chars ≈ tokens × 1.5; cut a bit more
         summary = summary[len(summary) - keep:] if keep else ""
         msgs = render()
+    while total(msgs) > budget and len(conversation) > 1:
+        conversation.pop(0)
+        msgs = render()
     if total(msgs) > budget:
-        log.warning("reply prompt is %d tokens, over the %d budget after trimming", total(msgs), budget)
+        raise AiInvalidInputError(
+            f"reply input is {total(msgs)} tokens after trimming, over the {budget}-token budget: the character, "
+            "persona, first scene and latestUserMessage must fit"
+        )
     return msgs
 
 
 # ---------------------------------------------------------------- generation
 
 
-async def generate(sv: Services, inp: ReplyInput) -> AsyncIterator[DeltaChunk | DoneChunk]:
-    """Yield ``delta`` chunks then exactly one ``done``. Raises an :class:`AiError` on failure.
+@dataclass(frozen=True)
+class Prepared:
+    messages: list[PromptMessage]
+    params: ChatParams
+    safety: InputVerdict
 
-    Cancellation (the BE closes the connection) arrives as ``CancelledError``; the provider stream is closed right
-    away so the model stops, and the breaker does not count it.
-    """
-    cfg = sv.settings.contract
-    sv.breaker.before_call()
-    messages = build_messages(sv, inp)
+
+def prepare(sv: Services, inp: ReplyInput) -> Prepared:
+    """Checks that must fail before the stream starts: safety input rules (``AiContentBlockedError``) and the
+    token budget (``AiInvalidInputError``)."""
+    verdict = check_input(sv.settings.safety, inp.latestUserMessage, settings_text(inp))
+    if verdict.blocked:
+        log.info("reply %s blocked by input rule %s", inp.requestId, verdict.blocked)
+        raise AiContentBlockedError(f"request blocked by safety policy ({verdict.blocked})")
+    messages = build_messages(sv, inp, crisis=verdict.crisis)
     ctx = sv.settings.tuning.context
     temperature = ctx.chat_temperature
     if inp.purpose == "REGENERATE":
         temperature = min(2.0, temperature + sv.settings.regenerate_temperature_bump)
     params = ChatParams(model=sv.settings.chat_model, temperature=temperature, max_output_tokens=ctx.output_tokens,
-                        metadata={"requestId": inp.requestId, "purpose": inp.purpose})
-    policy = ChunkPolicy(expects_banmal=expects_banmal(inp.character.speechStyle or ""))
+                        metadata={"requestId": inp.requestId, "purpose": inp.purpose}, allow_truncation=True)
+    return Prepared(messages=messages, params=params, safety=verdict)
+
+
+async def generate(
+    sv: Services, inp: ReplyInput, prepared: Prepared | None = None
+) -> AsyncIterator[DeltaChunk | DoneChunk]:
+    """Yield ``delta`` chunks then exactly one ``done``. Raises an :class:`AiError` on failure.
+
+    Deadlines: the wait for a model slot is bounded by ``AI_PROVIDER_QUEUE_TIMEOUT_SECONDS`` (replies go before
+    memory analysis and summaries); the first-token deadline starts once the slot is held; the total deadline runs
+    from the start of the request. An answer cut at the output-token limit ends normally, without its unfinished
+    last sentence. Cancellation (the BE closes the connection) arrives as ``CancelledError``; the provider stream is
+    closed right away so the model stops, and the breaker does not count it.
+    """
+    prep = prepared or prepare(sv, inp)
+    cfg = sv.settings.contract
+    safety = sv.settings.safety
+    params = prep.params
+    policy = ChunkPolicy(expects_banmal=expects_banmal(inp.character.speechStyle or ""),
+                         rules=output_rules(safety, minor_character=prep.safety.minor_character))
     loop = asyncio.get_running_loop()
-    started = loop.time()
-    first_deadline = started + cfg.reply_first_token_timeout_seconds
-    total_deadline = started + cfg.reply_total_timeout_seconds
+    total_deadline = loop.time() + cfg.reply_total_timeout_seconds
     outcome: StreamOutcome | None = None
-    got_text = False
+    emitted: list[str] = []
+    sv.breaker.before_call()
     try:
-        async with aclosing(sv.provider.stream_chat(messages, params)) as stream:
+        stream_ = sv.provider.stream_chat(
+            prep.messages, params, priority="reply", queue_timeout=sv.settings.provider_queue_timeout_seconds,
+            first_token_timeout=cfg.reply_first_token_timeout_seconds,
+        )
+        async with aclosing(stream_) as stream:
             it = stream.__aiter__()
             while True:
-                deadline = total_deadline if got_text else min(first_deadline, total_deadline)
                 try:
-                    item = await asyncio.wait_for(it.__anext__(), timeout=max(0.0, deadline - loop.time()))
+                    item = await asyncio.wait_for(it.__anext__(), timeout=max(0.0, total_deadline - loop.time()))
                 except StopAsyncIteration:
                     break
                 except TimeoutError as exc:
-                    what = "total" if got_text else "first-token"
-                    raise AiTimeoutError(f"reply {what} deadline exceeded") from exc
+                    raise AiTimeoutError("reply total deadline exceeded") from exc
                 if isinstance(item, StreamOutcome):
                     outcome = item
                     break
-                got_text = got_text or bool(item)
                 for chunk in policy.feed(item):
+                    emitted.append(chunk)
                     yield DeltaChunk(text=chunk)
-        for chunk in policy.flush():
+        truncated = outcome is not None and outcome.truncated
+        for chunk in policy.flush(drop_partial=truncated):
+            emitted.append(chunk)
             yield DeltaChunk(text=chunk)
-        if outcome is None or not outcome.text.strip():
+        if outcome is None or not "".join(emitted).strip():
             raise AiProviderError("model returned an empty answer")
-    except asyncio.CancelledError:
-        log.info("reply %s cancelled by the caller; model stream closed", inp.requestId)
-        raise
     except PolicyBlocked as exc:
+        sv.breaker.release()
+        log.info("reply %s stopped by output policy: %s", inp.requestId, exc)
         raise AiContentBlockedError("answer blocked by output policy") from exc
     except (AiError, ProviderError, TimeoutError) as exc:
         err = from_provider(exc)
@@ -198,10 +272,25 @@ async def generate(sv: Services, inp: ReplyInput) -> AsyncIterator[DeltaChunk | 
         if err is exc:
             raise
         raise err from exc
+    except asyncio.CancelledError:
+        sv.breaker.release()
+        log.info("reply %s cancelled by the caller; model stream closed", inp.requestId)
+        raise
+    except BaseException:  # abandoned stream or a bug: the provider said nothing about its health
+        sv.breaker.release()
+        raise
     sv.breaker.record(None)
+    if truncated:
+        policy.flags.add("TRUNCATED")
+    if prep.safety.crisis:
+        policy.flags.add("CRISIS")
+        if safety.crisis_message.strip():
+            notice = "\n\n" + safety.crisis_message.strip()
+            emitted.append(notice)
+            yield DeltaChunk(text=notice)
     if policy.flags:
         log.info("reply %s flags=%s", inp.requestId, sorted(policy.flags))
-    yield DoneChunk(text=outcome.text, usage=to_usage(sv, inp.purpose, outcome.usage, params.model))
+    yield DoneChunk(text="".join(emitted), usage=to_usage(sv, inp.purpose, outcome.usage, params.model))
 
 
-__all__ = ["build_messages", "generate", "relationship_guideline"]
+__all__ = ["Prepared", "build_messages", "generate", "prepare", "relationship_guideline"]

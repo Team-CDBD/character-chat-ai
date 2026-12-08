@@ -66,3 +66,14 @@
 ## 이번에 같이 고친 것 (TS 어댑터)
 - 스트림에 JSON이 아닌 줄이 오면 `SyntaxError` 대신 `AiProviderError`를 던진다. 테스트 추가.
 - `AbortSignal.any`를 쓰므로 `engines`를 `node >=20.3`으로 올렸다.
+
+## 조치 현황 (후속 작업, 커밋 전)
+
+| 항목 | 조치 | 남은 것 |
+|---|---|---|
+| P0-1 안전 정책 | `prompts/chat-v2.policy.txt`(안전 규칙이 `<character>`보다 우선, v2 답변만 사용), `AI_SAFETY__*` 설정, 입력 규칙(미성년자+성적 표현, 위험 물질+제조 방법 → 스트림 전 422 `AiContentBlockedError`), 출력 차단 규칙(`ChunkPolicy` 실제 차단), 자해·자살 신호 시 돌봄 지시 + 위기 문구(109) 덧붙이기 | 범위·문구 **제품 확인 필요**(be-contract-v2.md §7-1), 실제 모델 안전 평가셋 |
+| P0-2 동시성 | 슬롯 대기와 모델 시간 분리(`AI_PROVIDER_QUEUE_TIMEOUT_SECONDS`, 대기 초과는 `AiTimeoutError`이지만 브레이커 미집계), 첫 글자 기한은 슬롯 잡은 뒤부터, 답변이 분석·요약보다 먼저 슬롯을 받음, half-open 시험 호출 1개만. 재현 조건(동시성 1, 첫 글자 0.3초, 동시 6개) 테스트 통과 | `OLLAMA_NUM_PARALLEL`·`AI_PROVIDER_MAX_CONCURRENCY` 실측, 부하 테스트 |
+| P0-4 입력 상한 | v2 스키마 상한(be-contract-v2.md 「입력 상한」), 답변·분석·요약 토큰 예산 초과 시 `AiInvalidInputError`(분석은 기억·사건부터 덜어 냄), v2 경로 예상 못 한 예외 → 502 `AiProviderError` 모양, 관계 변화량 `NaN`·`inf` 처리 | 요청 본문 바이트 상한(리버스 프록시에서) |
+| P1-5 길이 종료 | 답변 스트림에서 `length`는 정상 종료(미완성 마지막 문장 제거, 지표 `TRUNCATED`), 브레이커 미집계. JSON 호출은 계속 오류 | — |
+| P1-6 캐릭터 제안 약속 | 캐릭터 말에 시간·약속 신호가 있고 뒤에 사용자 답이 있으면 모델 호출 | 실제 모델로 추출 정확도 확인 |
+| P1-8 docs | `AI_ENV`가 `local`/`test`가 아니면 `/docs`·`/redoc`·`/openapi.json` 끔 | v1 라우트 끄는 설정, health 공개 범위 |

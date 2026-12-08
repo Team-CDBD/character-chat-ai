@@ -49,6 +49,13 @@ def parse_local(value: object, tz: str) -> int | None:
     return int(dt.timestamp() * 1000)
 
 
+def json_input_budget(sv: Services, max_output_tokens: int) -> int:
+    """Input tokens for a JSON call (analysis, summary): the reply's input + output total, minus this call's
+    output, so every call fits the same model context (AI_OLLAMA_NUM_CTX)."""
+    ctx = sv.settings.tuning.context
+    return min(ctx.input_budget, ctx.input_budget + ctx.output_tokens - max_output_tokens)
+
+
 def to_usage(sv: Services, purpose: UsagePurpose, usage: ProviderUsage | None, model: str) -> Usage:
     return Usage(
         purpose=purpose,

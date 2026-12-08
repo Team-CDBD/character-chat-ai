@@ -1,11 +1,12 @@
 """Service settings. Every value can be overridden by an environment variable prefixed with ``AI_``."""
 
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.tuning import Tuning, deep_merge
@@ -43,6 +44,44 @@ class ContractPolicy(BaseModel):
     breaker_open_seconds: float = 30.0
 
 
+# Shown outside the character's voice, so it is neutral 존댓말. 109: 자살예방상담전화 (통합 번호, 2024-01 개통).
+DEFAULT_CRISIS_MESSAGE = (
+    "(도움이 필요하다면) 혼자 견디지 마세요. 자살예방상담전화 109(24시간), 청소년상담전화 1388에서 "
+    "언제든 이야기를 들어 줍니다. 위급하면 112나 119에 바로 연락하세요."
+)
+
+
+class SafetyPolicy(BaseModel):
+    """Content safety for the v2 reply path (app/v2/safety.py, prompts/chat-v2.policy.txt). Conservative defaults;
+    the product owner decides the final scope (docs/be-contract-v2.md 안전 정책, 제품 확인 필요).
+    Env: ``AI_SAFETY__<FIELD>``; lists as JSON, e.g. ``AI_SAFETY__BLOCKED_INPUT_PATTERNS='["금칙어"]'``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Rule-based input/output checks. The safety rules in the prompt stay on either way. Do not turn off in prod.
+    enabled: bool = True
+    # Explicit sexual content between adults. Content involving minors is always refused, whatever this says.
+    allow_explicit_sexual: bool = False
+    # Appended (as its own delta) to a reply when the user's message carries self-harm / suicide signals.
+    # Empty: the character still answers with care (prompt), but no fixed text is added.
+    crisis_message: str = DEFAULT_CRISIS_MESSAGE
+    # Extra regexes (case-insensitive), on top of the built-in rules. Input: latestUserMessage and the character
+    # settings → AiContentBlockedError before the model runs. Output: a matching answer chunk stops the stream.
+    blocked_input_patterns: list[str] = Field(default_factory=list)
+    blocked_output_patterns: list[str] = Field(default_factory=list)
+    crisis_patterns: list[str] = Field(default_factory=list)
+
+    @field_validator("blocked_input_patterns", "blocked_output_patterns", "crisis_patterns")
+    @classmethod
+    def _compiles(cls, v: list[str]) -> list[str]:
+        for pattern in v:
+            try:
+                re.compile(pattern)
+            except re.error as exc:
+                raise ValueError(f"invalid regex {pattern!r}: {exc}") from exc
+        return v
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="AI_", env_file=".env", extra="ignore", env_nested_delimiter="__",
                                       env_ignore_empty=True)
@@ -58,7 +97,11 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     openai_api_key: SecretStr | None = None
     provider_timeout_seconds: float = 120.0
+    # Model calls at once per API/worker process. Ollama: keep at or below the server's OLLAMA_NUM_PARALLEL.
     provider_max_concurrency: int = 1
+    # v2 calls wait at most this long for a model slot (replies before memory analysis / summaries), then fail
+    # with AiTimeoutError without touching the circuit breaker. Reply deadlines start once the slot is held.
+    provider_queue_timeout_seconds: float = 30.0
     chat_model: str = "gemma4:12b"
     extract_model: str = "gemma4:12b"
     embedding_model: str = "embeddinggemma"
@@ -156,6 +199,7 @@ class Settings(BaseSettings):
 
     # BE contract v2 (/internal/ai/v2): stateless reply / analysis / summary calls
     contract: ContractPolicy = Field(default_factory=ContractPolicy)
+    safety: SafetyPolicy = Field(default_factory=SafetyPolicy)
 
     # SSE
     sse_poll_interval_seconds: float = 0.1
@@ -165,3 +209,13 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+class _EnvOnly(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="AI_", env_file=".env", extra="ignore", env_ignore_empty=True)
+    env: str = "local"
+
+
+def deploy_env() -> str:
+    """``AI_ENV`` alone, without validating the rest of the settings (used while building the app)."""
+    return _EnvOnly().env
