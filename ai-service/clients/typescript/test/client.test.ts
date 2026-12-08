@@ -124,3 +124,13 @@ test("unreachable service is a provider error", async () => {
   const c = createAiClient({ baseUrl: "http://127.0.0.1:1", token: "t" });
   await assert.rejects(c.memoryAnalyzer.extract({} as never), { name: "AiProviderError" });
 });
+
+test("a malformed stream line is an AiProviderError, not a SyntaxError", async () => {
+  handler = (_req, res) => {
+    res.writeHead(200, { "content-type": "application/x-ndjson" });
+    res.end('{"type":"delta","text":"안"}\nnot-json\n');
+  };
+  await assert.rejects(collect(client().replyGenerator.generate(input, new AbortController().signal)), {
+    name: "AiProviderError",
+  });
+});

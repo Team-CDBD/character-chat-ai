@@ -10,6 +10,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.tuning import Tuning, deep_merge
 
+DEV_TOKEN = "local-dev-token"
+LOCAL_ENVS = frozenset({"local", "test"})
+MIN_TOKEN_CHARS = 24
+
 
 class ContractPolicy(BaseModel):
     """Policy values of the BE contract v2 (docs/be-contract-v2.md). The BE validates candidates against its own
@@ -47,7 +51,8 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://ai:ai@localhost:5432/ai"
 
     # Service-to-service auth: BE sends ``Authorization: Bearer <token>``.
-    service_tokens: list[str] = Field(default_factory=lambda: ["local-dev-token"])
+    # Outside AI_ENV=local/test the dev token is refused at startup (no_dev_token_outside_local).
+    service_tokens: list[str] = Field(default_factory=lambda: [DEV_TOKEN])
 
     provider: Literal["ollama", "openai", "mock"] = "ollama"
     ollama_base_url: str = "http://localhost:11434"
@@ -63,6 +68,18 @@ class Settings(BaseSettings):
     # calibrated from the token counts the provider reports.
     tokenizer_file: str | None = None  # Hugging Face tokenizer.json for the chat model (e.g. Gemma)
     token_calibration: bool = True
+
+    @model_validator(mode="after")
+    def no_dev_token_outside_local(self):
+        """Outside local/test, refuse to start with the repo's dev token, an empty list or short tokens."""
+        if self.env not in LOCAL_ENVS:
+            bad = [t for t in self.service_tokens if t == DEV_TOKEN or len(t.strip()) < MIN_TOKEN_CHARS]
+            if not self.service_tokens or bad:
+                raise ValueError(
+                    f"AI_ENV={self.env}: set AI_SERVICE_TOKENS to secret tokens of at least {MIN_TOKEN_CHARS} "
+                    f"characters (the dev token '{DEV_TOKEN}' is only allowed when AI_ENV is one of {sorted(LOCAL_ENVS)})"
+                )
+        return self
 
     @model_validator(mode="before")
     @classmethod

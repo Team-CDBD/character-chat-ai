@@ -113,7 +113,12 @@ export function createAiClient(options: AiClientOptions): AiClient {
             const line = buffer.slice(0, nl).trim();
             buffer = buffer.slice(nl + 1);
             if (!line) continue;
-            const msg = JSON.parse(line) as ReplyChunk | { type: "error"; error: string; message?: string };
+            let msg: ReplyChunk | { type: "error"; error: string; message?: string };
+            try {
+              msg = JSON.parse(line);
+            } catch {
+              throw new AiProviderError(`reply stream sent a malformed line: ${line.slice(0, 80)}`);
+            }
             if (msg.type === "error") throw fromBody(msg, "reply failed");
             if (msg.type === "delta") {
               yield { type: "delta", text: msg.text };
