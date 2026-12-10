@@ -1,4 +1,45 @@
 {
+  "$defs": {
+    "SafetyNotice": {
+      "additionalProperties": false,
+      "description": "Safety information for the BE, shown **outside** the character's bubble (banner / card). Present only when\nsomething applies; absent otherwise. How often to show ``message`` (e.g. at most once per N turns) is the BE's\nproduct decision (docs/be-contract-v2.md 안전 정책).",
+      "properties": {
+        "crisis": {
+          "default": false,
+          "description": "the user's message carries self-harm / suicide signals",
+          "title": "Crisis",
+          "type": "boolean"
+        },
+        "abuse": {
+          "default": false,
+          "description": "the user tells of sexual abuse or exploitation",
+          "title": "Abuse",
+          "type": "boolean"
+        },
+        "blocked": {
+          "default": false,
+          "description": "the answer was stopped by the output rules and ends with a fallback sentence; done.text is what was actually sent",
+          "title": "Blocked",
+          "type": "boolean"
+        },
+        "message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "help text to show next to the bubble (crisis / abuse); null when none is configured or none applies",
+          "title": "Message"
+        }
+      },
+      "title": "SafetyNotice",
+      "type": "object"
+    }
+  },
   "additionalProperties": false,
   "description": "Stream-only line: the generation failed after the HTTP response started. The TS adapter throws it.",
   "properties": {
@@ -23,6 +64,17 @@
       "default": "",
       "title": "Message",
       "type": "string"
+    },
+    "safety": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SafetyNotice"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "required": [

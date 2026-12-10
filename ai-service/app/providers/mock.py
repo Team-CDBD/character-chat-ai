@@ -12,7 +12,7 @@ import math
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
-from app.providers.base import ChatParams, PromptMessage, ProviderError, Usage, estimate_tokens
+from app.providers.base import ChatParams, PromptMessage, ProviderError, Truncated, Usage, estimate_tokens
 
 EMBED_DIM = 64
 
@@ -36,6 +36,7 @@ class MockProvider:
         self.json_scripts: dict[str, JsonScript] = {}
         self.reply_script: Callable[[list[PromptMessage]], str] | None = None
         self.fail_next: Exception | None = None
+        self.truncate = False  # end replies as if the output-token limit was hit (ChatParams.allow_truncation)
         self.chat_calls: list[list[PromptMessage]] = []
 
     # -- chat -------------------------------------------------------------
@@ -43,7 +44,7 @@ class MockProvider:
         last_user = next((m.content for m in reversed(messages) if m.role == "user"), "")
         return f"응. \"{last_user[:40]}\" 말이지. 알겠어."
 
-    async def stream_chat(self, messages: list[PromptMessage], params: ChatParams) -> AsyncIterator[str]:
+    async def stream_chat(self, messages: list[PromptMessage], params: ChatParams) -> AsyncIterator[str | Truncated]:
         self.chat_calls.append(list(messages))
         if self.fail_next is not None:
             exc, self.fail_next = self.fail_next, None
@@ -53,6 +54,10 @@ class MockProvider:
             if self.chunk_delay:
                 await asyncio.sleep(self.chunk_delay)
             yield text[i : i + self.chunk_size]
+        if self.truncate:
+            if not params.allow_truncation:
+                raise ProviderError("mock response hit the output limit")
+            yield Truncated()
 
     # -- structured -------------------------------------------------------
     async def complete_json(

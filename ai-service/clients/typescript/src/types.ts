@@ -44,9 +44,26 @@ export type ReplyInput = {
   previousCandidates?: string[];
 };
 
+/**
+ * Safety notice (contract v2 addition). Show `message` as a banner / card **outside** the character's bubble; it is
+ * never part of the character's text. How often to show it (e.g. at most once per N turns) is the BE's decision.
+ * Present on `done`, on AiError (`error.safety`) and on 422 bodies only when something applies.
+ */
+export type SafetyNotice = {
+  /** The user's message carries self-harm / suicide signals. */
+  crisis: boolean;
+  /** The user tells of sexual abuse or exploitation. */
+  abuse: boolean;
+  /** The output rules stopped the answer; it ends with a neutral fallback sentence. Store `done.text` as the bubble. */
+  blocked: boolean;
+  /** Help text (hotlines) to show next to the bubble; absent when none is configured. */
+  message?: string | null;
+};
+
 export type ReplyChunk =
   | { type: "delta"; text: string }
-  | { type: "done"; text: string; usage: Usage };
+  /** `text` is exactly the concatenated delta texts (after an output block: sent part + fallback sentence). */
+  | { type: "done"; text: string; usage: Usage; safety?: SafetyNotice };
 
 export interface ReplyGenerator {
   generate(input: ReplyInput, signal: AbortSignal): AsyncIterable<ReplyChunk>;

@@ -52,3 +52,18 @@ def test_time_line():
     line = time_line(NOW, ZoneInfo("Asia/Seoul"), NOW - timedelta(days=2))
     assert line == "지금: 2026-11-14(토) 08:10 · 마지막 대화: 2일 전"
     assert humanize_gap(None, NOW) == "처음 대화"
+
+
+def test_dev_token_is_refused_outside_local() -> None:
+    import pytest
+    from pydantic import ValidationError
+
+    from app.config import Settings
+
+    Settings(env="local")  # dev token is fine locally
+    Settings(env="test", provider="mock")
+    for tokens in (None, [], ["local-dev-token"], ["short"]):
+        kwargs = {} if tokens is None else {"service_tokens": tokens}
+        with pytest.raises(ValidationError, match="AI_SERVICE_TOKENS"):
+            Settings(env="prod", provider="mock", **kwargs)
+    Settings(env="prod", provider="mock", service_tokens=["x" * 32])

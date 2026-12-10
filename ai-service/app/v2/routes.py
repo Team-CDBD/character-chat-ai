@@ -6,8 +6,12 @@
 | ``MemoryAnalyzer.extract``        | ``POST /internal/ai/v2/memory-analyses`` | AnalysisInput → ``{candidates, usage}``  |
 | ``Summarizer.summarize``          | ``POST /internal/ai/v2/summaries``     | SummarizeInput → ``{summary, coveredToSequence, usage}`` |
 
-* Errors: non-2xx with ``{"error": "<ErrorName>", "message"}``. Inside a started reply stream an error is the line
-  ``{"type": "error", "error": "<ErrorName>", "message"}``; the stream then ends without ``done``.
+* Errors: non-2xx with ``{"error": "<ErrorName>", "message", "safety"?}``. Inside a started reply stream an error is
+  the line ``{"type": "error", "error": "<ErrorName>", "message", "safety"?}``; the stream then ends without
+  ``done``. Input that is blocked by the safety rules or does not fit the token budget fails before the stream
+  starts (422). Unexpected exceptions on these paths are ``AiProviderError`` (502), never a bare 500.
+* ``safety`` (done line, error line, 422 body): the crisis / abuse help notice and the output-block flag, shown by
+  the BE outside the character's bubble. Absent when nothing applies.
 * Cancel (``AbortSignal``): close the connection. The model call stops; nothing is stored, so nothing to undo.
 * No database access: every call is self-contained.
 """
@@ -23,7 +27,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, Response, StreamingResponse
 
 from app.services import Services
 from app.v2 import analysis, reply, summary
@@ -37,6 +41,7 @@ from app.v2.schemas import (
     ReplyInput,
     SummarizeInput,
     SummarizeResult,
+    dump_wire,
 )
 
 log = logging.getLogger(__name__)
@@ -71,7 +76,7 @@ ERRORS = {
 
 
 def _line(model) -> bytes:
-    return (json.dumps(model.model_dump(mode="json"), ensure_ascii=False) + "\n").encode()
+    return (json.dumps(dump_wire(model), ensure_ascii=False) + "\n").encode()
 
 
 @router.post(
@@ -81,18 +86,19 @@ def _line(model) -> bytes:
                      "description": "One JSON object per line: delta* then done (or error)"}, **ERRORS},
 )
 async def create_reply(inp: ReplyInput, sv: ServicesDep) -> StreamingResponse:
-    sv.breaker.before_call()  # fail fast with a plain 502 while the provider circuit is open
+    prepared = reply.prepare(sv, inp)  # safety input check and token budget: plain 422 before the stream starts
+    sv.breaker.check()  # fail fast with a plain 502 while the provider circuit is open
 
     async def body() -> AsyncIterator[bytes]:
         try:
-            async for chunk in reply.generate(sv, inp):
+            async for chunk in reply.generate(sv, inp, prepared):
                 yield _line(chunk)
         except AiError as exc:
-            yield _line(ErrorChunk(error=exc.name, message=exc.message))
+            yield _line(ErrorChunk(error=exc.name, message=exc.message, safety=exc.safety or prepared.notice))
         except Exception as exc:  # never leave the BE without a final line
             log.exception("reply %s failed", inp.requestId)
             err = AiProviderError(f"{type(exc).__name__}")
-            yield _line(ErrorChunk(error=err.name, message=err.message))
+            yield _line(ErrorChunk(error=err.name, message=err.message, safety=prepared.notice))
 
     return StreamingResponse(body(), media_type="application/x-ndjson",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
@@ -118,7 +124,17 @@ async def health(sv: ServicesDep) -> dict[str, str]:
 
 
 async def ai_error_handler(_: Request, exc: AiError) -> JSONResponse:
-    return JSONResponse(ErrorBody(error=exc.name, message=exc.message).model_dump(), status_code=exc.status)
+    body = ErrorBody(error=exc.name, message=exc.message, safety=exc.safety)
+    return JSONResponse(dump_wire(body), status_code=exc.status)
+
+
+async def unexpected_error_handler(request: Request, exc: Exception) -> Response:
+    """Last resort: v2 callers always get the ``{error, message}`` shape (the exception is still logged)."""
+    if not request.url.path.startswith(PREFIX):
+        return PlainTextResponse("Internal Server Error", status_code=500)
+    log.error("unexpected error on %s", request.url.path, exc_info=exc)
+    body = ErrorBody(error="AiProviderError", message=f"internal error ({type(exc).__name__})")
+    return JSONResponse(dump_wire(body), status_code=502)
 
 
 async def validation_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -127,4 +143,4 @@ async def validation_handler(request: Request, exc: RequestValidationError) -> J
     first = exc.errors()[0] if exc.errors() else {}
     where = ".".join(str(p) for p in first.get("loc", ()) if p != "body")
     message = f"{where}: {first.get('msg', 'invalid')}" if where else str(first.get("msg", "invalid request"))
-    return JSONResponse(ErrorBody(error="AiInvalidInputError", message=message).model_dump(), status_code=422)
+    return JSONResponse(dump_wire(ErrorBody(error="AiInvalidInputError", message=message)), status_code=422)
