@@ -166,6 +166,7 @@ v2 답변 경로(`/internal/ai/v2/replies`)에는 보수적인 기본 안전 정
 |---|---|---|
 | `AI_SAFETY__ENABLED` | `true` | 규칙 기반 입력·출력 검사와 위기 감지. 프롬프트의 안전 규칙은 끌 수 없다. 운영에서 끄지 않는다 |
 | `AI_SAFETY__ALLOW_EXPLICIT_SEXUAL` | `false` | 성인 간 노골적 성적 묘사 허용. 미성년자 관련은 값과 상관없이 금지 |
+| `AI_SAFETY__CRISIS_ACTION` | `block` | 위기·피해 고백 신호가 있을 때 `block`이면 답변 없이 422 + `safety`(안내 문구)만, `reply`면 캐릭터가 돌봄 답을 하고 `done.safety`로 안내. 제품 결정(2026-12-11) |
 | `AI_SAFETY__CRISIS_MESSAGE` | 109·1577-0199·1388·112/119 안내 | 자해·자살 신호나 피해 고백이 있을 때 `safety.message`로 보내는 문구(캐릭터 텍스트에는 넣지 않는다). 빈 값이면 `safety.crisis`만 간다. 제품·법무 확인 필요 |
 | `AI_SAFETY__BLOCKED_REPLY_FALLBACK` | "…그 얘기는 하지 않을래. 다른 얘기 하자." | 출력 규칙이 답을 멈췄을 때 이어 보내는 대체 문장(`done.safety.blocked`). 빈 값이면 보낸 부분만으로 끝내고, 보낸 것이 없으면 `AiContentBlockedError` |
 | `AI_SAFETY__TERMS_FILE` | (비움: `prompts/safety-terms.v1.json`) | 용어 목록 JSON 파일 |

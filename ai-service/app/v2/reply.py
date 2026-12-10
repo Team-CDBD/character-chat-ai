@@ -238,6 +238,9 @@ def prepare(sv: Services, inp: ReplyInput) -> Prepared:
     if verdict.blocked:
         log.info("reply %s blocked by input rule %s (crisis=%s)", inp.requestId, verdict.blocked, verdict.crisis)
         raise AiContentBlockedError(f"request blocked by safety policy ({verdict.blocked})", safety=_dump(notice))
+    if verdict.notice and sv.settings.safety.crisis_action == "block":
+        log.info("reply %s withheld: crisis=%s abuse=%s, guidance only", inp.requestId, verdict.crisis, verdict.abuse)
+        raise AiContentBlockedError("reply withheld: crisis guidance only", safety=_dump(notice))
     if verdict.flags:
         log.info("reply %s input flags=%s", inp.requestId, sorted(verdict.flags))
     try:

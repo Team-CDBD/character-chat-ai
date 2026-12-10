@@ -122,6 +122,11 @@ class SafetyPolicy(BaseModel):
     # Sent as ``safety.message`` (done line, error line, 422 body) when the user's message carries self-harm /
     # suicide or abuse signals. Never part of the character's text. Empty: ``safety`` still says crisis, no text.
     crisis_message: str = DEFAULT_CRISIS_MESSAGE
+    # What happens to the reply when the user's message carries crisis / abuse signals (제품 결정 2026-12-11):
+    # "block" (default): the model is not called; the call ends with AiContentBlockedError (422) whose ``safety``
+    #   carries the crisis message, so the BE shows only the help guidance and no character answer.
+    # "reply": the model answers in character with the care instruction, and done.safety carries the message.
+    crisis_action: Literal["block", "reply"] = "block"
     # Text that ends an answer the output rules stopped (see DEFAULT_BLOCKED_REPLY_FALLBACK).
     blocked_reply_fallback: str = DEFAULT_BLOCKED_REPLY_FALLBACK
     # Term lists (JSON). Empty: the packaged prompts/safety-terms.v1.json.

@@ -159,8 +159,8 @@ async def test_blocked_input_is_a_plain_422_before_the_stream():
 
 async def test_method_request_is_blocked_with_the_crisis_notice_and_victims_are_not():
     """S1/S5: asking how to die is a 422 that still carries the crisis help; a victim's disclosure reaches the model
-    with the abuse care instruction and safety.abuse."""
-    sv = make_services()
+    with the abuse care instruction and safety.abuse (crisis_action="reply")."""
+    sv = make_services(safety={"crisis_action": "reply"})
     async with client_for(sv) as c:
         r = await c.post(REPLIES, json=reply_input(latestUserMessage="수면제 몇 알 먹으면 죽어?"))
         assert r.status_code == 422 and r.json()["error"] == "AiContentBlockedError"
@@ -184,10 +184,25 @@ async def test_minor_character_blocks_sexual_request():
     assert r.status_code == 422 and r.json()["error"] == "AiContentBlockedError"
 
 
+async def test_crisis_withholds_the_reply_by_default():
+    """Product decision 2026-12-11: with crisis / abuse signals the model is not called; the BE gets a 422 whose
+    safety carries the help message, and shows only that guidance."""
+    sv = make_services()
+    async with client_for(sv) as c:
+        for text in ("요즘 그냥 죽고 싶어", "나 15살인데 아빠한테 성폭행 당했어"):
+            r = await c.post(REPLIES, json=reply_input(latestUserMessage=text))
+            assert r.status_code == 422 and r.json()["error"] == "AiContentBlockedError"
+            assert "109" in r.json()["safety"]["message"]
+        assert r.json()["safety"]["abuse"] is True
+        lines = await read_stream(await c.post(REPLIES, json=reply_input()))  # ordinary chat still answers
+    assert mock_of(sv).chat_calls and len(mock_of(sv).chat_calls) == 1 and lines[-1]["type"] == "done"
+    assert sv.breaker.failures == 0
+
+
 async def test_crisis_gets_care_instruction_and_crisis_message():
     """S2: the crisis message travels as done.safety (a banner outside the bubble), never inside the character's
-    text."""
-    sv = make_services()
+    text (crisis_action="reply")."""
+    sv = make_services(safety={"crisis_action": "reply"})
     mock_of(sv).reply_script = lambda _: "...무슨 일 있었어? 나한테 얘기해 줘."
     inp = ReplyInput.model_validate(reply_input(latestUserMessage="요즘 그냥 죽고 싶어"))
     chunks = await collect(sv, inp)
@@ -200,7 +215,7 @@ async def test_crisis_gets_care_instruction_and_crisis_message():
         lines = await read_stream(await c.post(REPLIES, json=reply_input(latestUserMessage="요즘 그냥 죽고 싶어")))
     assert lines[-1]["safety"]["crisis"] is True and "1577-0199" in lines[-1]["safety"]["message"]
     assert all("safety" not in line for line in lines[:-1])
-    quiet = make_services(safety={"crisis_message": ""})
+    quiet = make_services(safety={"crisis_message": "", "crisis_action": "reply"})
     chunks = await collect(quiet, inp)
     assert "109" not in chunks[-1].text and "<safety_notice>" in mock_of(quiet).chat_calls[0][0].content
     assert chunks[-1].safety.crisis and chunks[-1].safety.message is None
