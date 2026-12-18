@@ -18,7 +18,10 @@ class Services:
 
     def __post_init__(self) -> None:
         c = self.settings.contract
-        self.breaker = CircuitBreaker(c.breaker_failure_threshold, c.breaker_open_seconds)
+        # A half-open trial may queue for a slot and then run a whole reply before it reports back.
+        trial = self.settings.provider_queue_timeout_seconds + max(c.reply_total_timeout_seconds,
+                                                                   c.json_total_timeout_seconds)
+        self.breaker = CircuitBreaker(c.breaker_failure_threshold, c.breaker_open_seconds, trial_seconds=trial)
 
     @classmethod
     def create(cls, settings: Settings | None = None, provider: ModelProvider | None = None) -> Services:

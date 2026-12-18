@@ -3,10 +3,12 @@
     "Scope": {
       "properties": {
         "chatRoomId": {
+          "maxLength": 200,
           "title": "Chatroomid",
           "type": "string"
         },
         "conversationCycle": {
+          "maxLength": 200,
           "title": "Conversationcycle",
           "type": "string"
         }
@@ -34,6 +36,7 @@
           "type": "string"
         },
         "content": {
+          "maxLength": 4000,
           "title": "Content",
           "type": "string"
         }
@@ -54,6 +57,7 @@
     "previousSummary": {
       "anyOf": [
         {
+          "maxLength": 8000,
           "type": "string"
         },
         {
@@ -67,6 +71,7 @@
       "items": {
         "$ref": "#/$defs/SummaryMessage"
       },
+      "maxItems": 200,
       "minItems": 1,
       "title": "Messages",
       "type": "array"

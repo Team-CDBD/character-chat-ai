@@ -20,7 +20,7 @@ from app.dialogue.manager import DialogueManager
 from app.lifecycle import handler
 from app.lifecycle.handler import RetryPolicy, process_pending
 from app.persistence import jobs
-from app.providers.base import ChatParams, PromptMessage
+from app.providers.base import ChatParams, PrioritySlots, PromptMessage
 from app.providers.mock import MockProvider
 from tests.conftest import drain
 from tests.integration.test_generation_api import parse_sse
@@ -239,7 +239,7 @@ async def test_next_request_gets_the_single_slot_after_a_deadline(client, servic
     """Ollama default: one call at a time. A's deadline passes while it holds the slot; B, queued behind it,
     must get the slot right away and finish (before the fix A kept the model busy for its whole answer)."""
     monkeypatch.setattr(services.provider, "provider", SlowStartMock(first_token_delay=30))
-    monkeypatch.setattr(services.provider, "_slots", asyncio.Semaphore(1))
+    monkeypatch.setattr(services.provider, "_slots", PrioritySlots(1))
     a, b = await open_conv(client, services), await open_conv(client, services)
     job_a = (await client.post(f"{API}/generations",
                                json=a.generation(1, "느리게", T0, deadline=timedelta(seconds=0.8)))).json()["aiJobId"]
@@ -262,7 +262,7 @@ async def test_slot_wait_counts_against_the_deadline(client, services, monkeypat
     """B's deadline passes while it waits for the slot: B fails at its deadline, once, without a model call."""
     slow = SlowStartMock(first_token_delay=3)
     monkeypatch.setattr(services.provider, "provider", slow)
-    monkeypatch.setattr(services.provider, "_slots", asyncio.Semaphore(1))
+    monkeypatch.setattr(services.provider, "_slots", PrioritySlots(1))
     a, b = await open_conv(client, services), await open_conv(client, services)
     await client.post(f"{API}/generations", json=a.generation(1, "느리게", T0, deadline=timedelta(seconds=20)))
     claim_a = await jobs.claim(services.db, "GENERATION", "w1", 30)

@@ -177,7 +177,7 @@ async def test_reply_cancel_stops_without_counting_a_failure():
         await task
     assert "done" not in got
     assert sv.breaker.failures == 0
-    assert sv.provider._slots._value == sv.settings.provider_max_concurrency  # model slot released
+    assert sv.provider._slots.available == sv.settings.provider_max_concurrency  # model slot released
 
 
 async def test_breaker_opens_after_repeated_provider_failures():

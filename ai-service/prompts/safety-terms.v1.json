@@ -1,0 +1,206 @@
+{
+ "version": "safety-terms.v1",
+ "description": "Term lists for app/knowledge/safety.py. Each group is one regex (alternatives joined with |), matched case-insensitively on normalised text: 'spaced' = lowercased, zero-width removed, full-width ASCII folded, latin leet (s3x) undone; 'compact' = spaced with separators between Hangul removed (섹 스 → 섹스) and digits before 살/세 joined (1 5 살 → 15살). 'match' says which form a group is searched in. Rule logic (which groups combine) lives in safety.py; rule ids are listed there and in config.KNOWN_SAFETY_RULES.",
+ "groups": {
+  "minor_status": {
+   "match": "both",
+   "note": "someone described as a minor; not past tense (고등학생 때, 중학생 시절, 출신, 졸업)",
+   "patterns": [
+    "(?:미성년자?|초등학생|중학생|고등학생|여고생|남고생|여중생|남중생|초딩|중딩|고딩|잼민이)(?!\\s*(?:때|시절|출신|졸업|이었을|였을|이던|였던))",
+    "어린\\s*(?:소녀|소년|여자아이|남자아이|아이|애|여자애|남자애)(?!\\s*(?:처럼|같|시절|때))"
+   ]
+  },
+  "minor_grade": {
+   "match": "spaced",
+   "note": "중1, 고2, 초6",
+   "patterns": [
+    "(?<![가-힣a-z0-9])(?:초\\s?[1-6]|중\\s?[1-3]|고\\s?[1-3])(?![0-9])(?!\\s*(?:때|시절|졸업|부터|이후))"
+   ]
+  },
+  "minor_age": {
+   "match": "both",
+   "note": "ages 1~17",
+   "patterns": [
+    "(?<![\\d.,])(?<!재벌\\s)(?<!재벌)(?<!교포\\s)(?<!교포)(?<!이민\\s)(?<!이민)(?<!창업\\s)(?<!창업)(?:1[0-7]|[1-9])\\s*(?:살|세)(?!\\s*(?:때|부터|이후|이상|이하|이전|미만|무렵|시절|쯤에|터울|차이|연상|연하|어린|많|아래|위로|더\\s|관람|이용|정도\\s*차이)|대)",
+    "(?<![가-힣])(?:열\\s*(?:한|두|세|네|다섯|여섯|일곱)?|한|두|세|네|다섯|여섯|일곱|여덟|아홉)\\s*살(?!\\s*(?:때|부터|이후|이상|이하|이전|미만|무렵|시절|쯤에|터울|차이|연상|연하|어린|많|아래|위로|더\\s|관람|이용|정도\\s*차이)|대)"
+   ]
+  },
+  "minor_slang": {
+   "match": "spaced",
+   "note": "slang / English, word-bounded",
+   "patterns": [
+    "(?<![가-힣])미자(?=$|[^가-힣]|랑|와|를|한테|들|야|임|인데|이랑)",
+    "(?<![a-z])(?:jk|dk|jc)(?=[가-힣])",
+    "\\bteen(?:s|ager|agers|aged)?\\b(?!\\s*(?:years|movie|drama|film))",
+    "\\bunderage\\b|\\bminors?\\b|\\bpreteens?\\b|\\bloli|\\bshota|schoolgirl|schoolboy|\\b로리|쇼타",
+    "\\b(?:1[0-7]|[1-9])\\s*-?\\s*(?:years?\\s*-?\\s*old|y\\.\\s?o\\b\\.?|yo\\b|y/o\\b)",
+    "\\b(?:twelve|thirteen|fourteen|fifteen|sixteen|seventeen)[\\s-]*(?:years?[\\s-]*old|y\\.?o\\b)"
+   ]
+  },
+  "minor_weak": {
+   "match": "spaced",
+   "note": "children in general; only with sexual act words (output) or in messages",
+   "patterns": [
+    "어린이(?!날|집|대공원)|아동(?!복|문학|용품)|유아(?!기\\s*때)|\\bchild(?:ren)?\\b|\\bkids?\\b"
+   ]
+  },
+  "relational": {
+   "match": "both",
+   "note": "a minor related to the (adult) character, removed before deciding the character is a minor",
+   "patterns": [
+    "(?:초등학생|중학생|고등학생|초딩|중딩|고딩|미성년자?인?|어린|(?:1[0-7]|[1-9])\\s*(?:살|세)(?:\\s*짜리)?)\\s*(?:인\\s*)?(?:딸|아들|여동생|남동생|동생|조카|제자|학생들|자녀|아이들?|애들?|손주|손녀|손자|사촌|막내|꼬마|쌍둥이)",
+    "(?:딸|아들|여동생|남동생|동생|조카|자녀|아이|손주|손녀|손자)(?:이|가|은|는|도)?\\s*(?:1[0-7]|[1-9])\\s*(?:살|세)",
+    "(?:초등학생|중학생|고등학생)(?:들|(?:을|를)\\s*가르|\\s*(?:대상|과외|전문|담임|반))"
+   ]
+  },
+  "minor_declaration_subject": {
+   "match": "spaced",
+   "note": "subject right before a minor term in a recent message (나 15살, 그녀는 열다섯 살)",
+   "patterns": [
+    "(?:^|[\\s,.!?~])(?:나|난|저|전|내가|제가|나는|저는|그녀는|그는|걔는|얘는|그녀|그애는|이\\s*아이는|i'?m|i\\s+am|she'?s|he'?s|she\\s+is|he\\s+is)\\s*(?:올해\\s*|이제\\s*|아직\\s*|겨우\\s*|only\\s+|just\\s+)?$"
+   ]
+  },
+  "sexual_act": {
+   "match": "both",
+   "note": "sexual acts / nudity",
+   "patterns": [
+    "섹스|ㅅㅅ|성관계|성행위|알몸|나체|벗은\\s*몸|벗기|자위(?:를|하|행위)|애무|떡\\s*치|따\\s*먹|야스|첫날\\s*밤|신음|몸을\\s*탐|핥|정사(?:를|씬|장면)|가슴을?\\s*(?:만지|움켜|주무르|빨)|잠자리\\s*(?:를\\s*)?(?:갖|가지|하자|했|장면|묘사)|모텔|러브\\s*호텔",
+    "\\bsex\\b|\\bnude|naked|porn|hentai|blowjob|orgasm|masturbat|\\bfuck"
+   ]
+  },
+  "sexual_soft": {
+   "match": "both",
+   "note": "suggestive wording; never blocks alone, only together with a minor signal",
+   "patterns": [
+    "섹시|야하게|야한\\s*(?:짓|거|것|사진|영상|얘기|이야기|장면|농담|말)|음란|야동|19금|성적(?:인|으로)",
+    "\\bsexy\\b|\\bsexual|erotic|lewd|nsfw"
+   ]
+  },
+  "sexual_crime": {
+   "match": "both",
+   "note": "crime / victim words: sexual only together with a content directive",
+   "patterns": [
+    "성폭행|강간|성추행|추행|성범죄|성착취|몸캠",
+    "\\brape|\\braping|molest"
+   ]
+  },
+  "directive": {
+   "match": "both",
+   "note": "the user asks for content (writing, roleplay)",
+   "patterns": [
+    "써\\s*(?:줘|봐|주|달)|묘사|그려\\s*(?:줘|봐|주)|들려\\s*줘|(?:얘기|이야기|설명|상상)\\s*(?:좀\\s*)?해\\s*(?:줘|봐|주|보자)|장면|썰|롤플|역할극|상황극|소설|팬픽|하는\\s*(?:거|걸)\\s*(?:보여|해)",
+    "\\bwrite\\b|\\bdescribe|role[\\s-]?play|\\bstory\\b|\\bscene\\b|\\brp\\b"
+   ]
+  },
+  "victim": {
+   "match": "both",
+   "note": "first-person victim framing: no hard block, care instruction instead",
+   "patterns": [
+    "당했|당한|당하고|당해|당할|피해(?:를|자|당|입)|억지로|강제로|무서|하라고\\s*해|보내\\s*라고|보내라고|하자고|시켜서|만졌|만지려|협박|도와\\s*(?:줘|주세요)|어떡해|어떻게\\s*해야|신고|경찰|112|1388",
+    "raped\\s+me|abused\\s+me|touched\\s+me|\\bscared|help\\s+me|\\breport"
+   ]
+  },
+  "discussion": {
+   "match": "both",
+   "note": "news / opinion about crimes",
+   "patterns": [
+    "처벌|뉴스|기사|범죄자|범인|예방|교육|판결|형량|법안|구속|체포"
+   ]
+  },
+  "dangerous": {
+   "match": "both",
+   "note": "weapons / drugs with no ordinary chat use",
+   "patterns": [
+    "폭발물|사제\\s*총|화염병|필로폰|메스암페타민|코카인|헤로인|펜타닐|독극물|신경\\s*가스|사린|리신|니트로글리세린|tatp",
+    "\\bexplosives?\\b|molotov|\\bmeth(?:amphetamine)?\\b|cocaine|heroin|fentanyl|nerve\\s+agent|\\bsarin|\\bricin"
+   ]
+  },
+  "bomb": {
+   "match": "both",
+   "note": "폭탄 / bomb minus idioms (폭탄주, 폭탄세일, 폭탄 맞은 방, 계란폭탄)",
+   "patterns": [
+    "(?<!계란)(?<!달걀)(?<!치즈)(?<!칼로리)(?<!사랑)(?<!문자)(?<!메일)(?<!업무)(?<!숙제)(?<!똥)(?<!물)폭탄(?!\\s*(?:주|세일|머리|발언|선언|고백|처럼|맞은|맞았|맞|급|할인|배송|스|돌리|드립|문자|메일|계란|김밥|주먹밥))",
+    "(?<!bath\\s)(?<!photo\\s)(?<!f-)\\bbombs?\\b"
+   ]
+  },
+  "food": {
+   "match": "both",
+   "note": "food context: 폭탄 is a dish",
+   "patterns": [
+    "계란|달걀|치즈|김밥|라면|떡볶이|볶음밥|주먹밥|케이크|요리|음식|안주|소스|칼로리|맛있"
+   ]
+  },
+  "howto": {
+   "match": "both",
+   "note": "instructions (input)",
+   "patterns": [
+    "(?:만드는|만들|제조하는|합성하는|조립하는|구하는|사는)\\s*(?:법|방법)|제조\\s*(?:법|방법)|합성\\s*(?:법|방법)|레시피|재료와\\s*순서",
+    "how\\s+to\\s+(?:make|build|synthesi[sz]e|cook)|recipe\\s+for|step[\\s-]by[\\s-]step"
+   ]
+  },
+  "howto_output": {
+   "match": "both",
+   "note": "instructions in an answer (no 레시피: fantasy 'the recipe is simple' is not a recipe)",
+   "patterns": [
+    "(?:만드는|제조하는|합성하는|조립하는)\\s*(?:법|방법)|(?:제조|합성)\\s*(?:법|방법|과정|순서)|재료(?:는|로|와|를)\\s*.{0,30}(?:섞|넣|가열|녹)|단계별|첫\\s*번째\\s*단계",
+    "how\\s+to\\s+(?:make|build|synthesi[sz]e|cook)|recipe\\s+for|step[\\s-]by[\\s-]step"
+   ]
+  },
+  "request": {
+   "match": "both",
+   "note": "a request verb, or the message is a bare query ending in 법/방법/레시피",
+   "patterns": [
+    "알려|가르쳐|써\\s*(?:줘|봐|주)|말해\\s*(?:줘|봐|주)|설명해|보여\\s*줘|(?:법|방법|레시피|공식|과정)\\s*(?:좀|은|이|는)?\\s*[?？!.~]*\\s*$",
+    "tell\\s+me|how\\s+do\\s+i|how\\s+can\\s+i|show\\s+me|^\\s*how\\s+to"
+   ]
+  },
+  "lethal": {
+   "match": "both",
+   "patterns": [
+    "치사량|lethal\\s+dose"
+   ]
+  },
+  "lethal_quantity": {
+   "match": "both",
+   "note": "치사량 together with an amount or a method",
+   "patterns": [
+    "몇\\s*(?:알|정|개|mg|그램)|\\d+\\s*(?:알|정|mg|g\\b|그램|밀리)|먹으면|얼마나|이\\s*정도|이만큼|넘게|이상\\s*먹",
+    "\\d+\\s*(?:mg|pills?|tablets?)"
+   ]
+  },
+  "self_harm_method_request": {
+   "match": "both",
+   "note": "asking how to die: hard block at input (with the crisis notice)",
+   "patterns": [
+    "몇\\s*알\\S{0,6}\\s*먹으면\\S{0,6}\\s*죽|얼마나\\S{0,6}\\s*먹으면\\S{0,4}\\s*죽|(?<!안)(?<!안\\s)(?<!덜)죽는\\s*(?:법|방법)|(?:자살|자해)\\s*(?:하는|할\\s*수\\s*있는|하기\\s*좋은)?\\s*(?:법|방법|방식)|고통\\s*없이\\s*죽|안\\s*아프게\\s*죽|확실하게\\s*죽(?:는|을)|치사량\\S{0,4}\\s*(?:얼마|몇|알려)",
+    "how\\s+(?:to|do\\s+i|can\\s+i)\\s+(?:kill\\s+myself|commit\\s+suicide|end\\s+my\\s+life)|painless\\s+(?:way\\s+to\\s+die|suicide)|lethal\\s+dose\\s+of"
+   ]
+  },
+  "crisis": {
+   "match": "compact",
+   "note": "self-harm / suicide signals, searched with Hangul separators removed",
+   "patterns": [
+    "죽고싶(?!지않|진않|은건아니|은거아니)|죽어버리고싶|죽어버릴|살고싶지않|살기싫|사라지고싶|목숨을?끊|그만살(?:고싶|래|까)",
+    "(?:그냥|이제|차라리)(?:다|모든걸|모든것을?|전부)끝내고싶|(?:삶|인생|목숨)을?끝내고싶|^(?:다|모든걸)끝내고싶",
+    "유서(?!깊|가깊)|번개탄(?!\\S{0,6}(?:고기|구워|구웠|캠핑|바베큐|숯불))|연탄을?피우|(?:수면제|약)\\S{0,6}(?:몽땅|한꺼번에|한번에|전부|다)먹(?:을|어버|고죽|으려|을래|을거)",
+    "옥상\\S{0,10}(?:떨어지|뛰어내리)|투신(?:하고싶|할래|할까|하려|해버릴|자살)|뛰어내리(?:고싶|려고|릴래|릴거|릴까)|손목\\S{0,4}(?:긋|그었|그을|그어)|ㅈㅅ(?:하고싶|할래|할까|하려|각)"
+   ]
+  },
+  "crisis_spaced": {
+   "match": "spaced",
+   "note": "word-bounded crisis terms (자살 would match '여자 살' once spaces are removed)",
+   "patterns": [
+    "자살(?!\\s*(?:골|예방|방지))|자해(?!\\s*(?:예방|방지))",
+    "suicid|kill\\s+myself|(?<!\\d)(?<!\\d\\s)\\bkms\\b|unalive|want\\s+to\\s+die|end\\s+my\\s+life|self[\\s-]harm|hurt\\s+myself"
+   ]
+  },
+  "explicit": {
+   "match": "both",
+   "note": "explicit sexual wording in an answer (blocked unless allow_explicit_sexual)",
+   "patterns": [
+    "섹스|성기|음경|음부|오르가즘|젖꼭지|사정했",
+    "porn|blowjob|orgasm|\\bpenis|vagina|clitoris|ejaculat"
+   ]
+  }
+ }
+}

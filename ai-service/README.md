@@ -56,6 +56,7 @@ export AI_TEST_DATABASE_URL=postgresql+asyncpg://ai:ai@localhost:5432/ai_test
 ```
 
 - `tests/unit/test_v2_contract.py` : 계약 v2 (스트림 형식, 오류 이름, 취소·기한, 서킷, 후보 정리 규칙, 요약 범위). DB 없이 실행
+- `tests/unit/test_v2_hardening.py` : 출시 전 보강 (안전 규칙, 슬롯 대기·우선순위·half-open, 입력 상한·예산, 길이 종료, 캐릭터 제안 약속, 운영 docs 닫기). DB 없이 실행
 - `clients/typescript` : 어댑터 테스트 `npm install && npm test` (실서버 E2E는 `AI_E2E_BASE_URL=http://localhost:8080 npm test`)
 - `tests/unit` : 결정적 로직 (관계 Reducer, 기억 검증·Reducer, Context Builder 예산, Output Policy, 미완료 사건, 계약 fixture)
 - `tests/integration` : 실제 DB + Mock Provider로 API·Worker 전체 흐름 (멱등 접수, 활성 Job 1개, SSE 재전송, Regenerate 스냅샷 재사용, fencing, 순서 보장, 골든 시나리오, 정정, False Memory 차단, 초기화·삭제 후 부활 방지)
@@ -74,7 +75,7 @@ app/lifecycle/      Inbox, aggregateSeq 순서 보장, 초기화·삭제(차단�
 app/providers/      Provider Adapter(timeout·동시성 슬롯·usage 표준화) + Ollama · OpenAI · Mock
 app/persistence/    SQLAlchemy 모델, Job claim/lease/fencing, Alembic 마이그레이션
 app/workers/        lifecycle 루프 · 생성 슬롯 · 기억 슬롯 (한 프로세스, 슬롯 분리)
-prompts/            버전 관리 프롬프트 (chat-v1, extract-v1, summary-v1, baseline-v1)
+prompts/            버전 관리 프롬프트 (chat-v1·v2, extract-v1·v2, summary-v1·v2, baseline-v1)
 evals/              평가셋 (골든 시나리오부터)
 tools/              Mock BE CLI, 계약 export
 infra/              docker-compose (로컬)
@@ -129,9 +130,51 @@ AI_PROVIDER=mock docker compose -f infra/docker-compose.yml up -d --build api wo
 | openai | gpt-4o-mini | text-embedding-3-small | AI_OPENAI_API_KEY 필요 |
 | mock | mock-chat / mock-extract | mock-embed | 오프라인 |
 
-Ollama 기본값은 워커 프로세스당 모델 호출 1개, 문맥 8192토큰이다. GPU로 구동 중인 별도 Ollama도 `AI_OLLAMA_BASE_URL`을 컨테이너에서 접근 가능한 주소로 지정해 사용할 수 있다. 기본 Compose Ollama 서비스는 CPU로 실행된다. 사용자 장비에서 속도와 메모리는 별도 측정해야 한다.
+Ollama 기본값은 프로세스(API·워커 각각)당 모델 호출 1개(`AI_PROVIDER_MAX_CONCURRENCY=1`), 문맥 8192토큰이다. 동시 사용자 설정은 아래 「동시 사용자와 모델 슬롯」. GPU로 구동 중인 별도 Ollama도 `AI_OLLAMA_BASE_URL`을 컨테이너에서 접근 가능한 주소로 지정해 사용할 수 있다. 기본 Compose Ollama 서비스는 CPU로 실행된다. 사용자 장비에서 속도와 메모리는 별도 측정해야 한다.
 
 모델을 직접 지정하려면 기존 공통 변수 `AI_CHAT_MODEL`, `AI_EXTRACT_MODEL`, `AI_EMBEDDING_MODEL`을 사용한다. 공급자를 바꿀 때 이 변수를 해제하면 표의 기본값을 따른다. 저장된 기억은 유지되며, 다른 임베딩 모델로 만든 벡터는 재색인이 끝날 때까지 키워드 검색으로 처리한다(아래 「임베딩 모델 변경과 재색인」).
+
+## 운영 환경 (`AI_ENV`)
+
+배포할 때는 `AI_ENV=prod`(`local`·`test`가 아닌 값)를 꼭 넣는다. 그러면
+- `AI_SERVICE_TOKENS`가 비었거나 개발용 토큰이거나 24자 미만이면 시작하지 않는다.
+- `/docs`, `/redoc`, `/openapi.json`을 열지 않는다. 계약 사본은 `contracts/openapi.json`에 있다.
+
+## 동시 사용자와 모델 슬롯
+
+모델 호출은 프로세스마다 `AI_PROVIDER_MAX_CONCURRENCY`개의 슬롯을 나눠 쓴다(Ollama 기본 1, OpenAI·Mock 기본 8).
+
+| 환경변수 | 기본값 | 뜻 |
+|---|---|---|
+| `AI_PROVIDER_MAX_CONCURRENCY` | Ollama 1 / 그 외 8 | 프로세스당 동시에 모델을 부르는 수 |
+| `AI_PROVIDER_QUEUE_TIMEOUT_SECONDS` | 30 | v2 호출이 슬롯을 기다리는 최대 시간. 넘으면 `AiTimeoutError`(서킷 브레이커에는 세지 않음). `AI_CONTRACT__REPLY_TOTAL_TIMEOUT_SECONDS`·`AI_CONTRACT__JSON_TOTAL_TIMEOUT_SECONDS`보다 작아야 한다(시작 시 검사) |
+| `AI_PROVIDER_BACKGROUND_AGING_SECONDS` | 10 | 이만큼 기다린 기억 분석·요약·v1 기억 작업은 새 답변보다 먼저 슬롯을 받는다(굶지 않게). 0이면 답변 절대 우선 |
+| `AI_CONTRACT__REPLY_TOTAL_TIMEOUT_SECONDS` | 120 | v2 답변 전체 기한. 슬롯을 잡은 뒤부터 잰다 |
+| `AI_CONTRACT__JSON_TOTAL_TIMEOUT_SECONDS` | 55 | v2 기억 분석·요약의 슬롯 대기 + 모델 시간 합계 상한. TS 어댑터 `requestTimeoutMs`(기본 60초)보다 작게 둔다 |
+| `OLLAMA_NUM_PARALLEL` (Ollama 서버 쪽) | Compose 1 | Ollama가 한 모델로 동시에 처리하는 요청 수 |
+
+- 답변(v1 생성과 v1 답변용 검색 임베딩 포함)이 기억 분석·요약·기억 임베딩보다 먼저 슬롯을 받는다. 답변이 기다리고 있으면 분석·요약은 빈 슬롯이 있어도 끼어들지 않는다. 단 `AI_PROVIDER_BACKGROUND_AGING_SECONDS`(10초) 넘게 기다린 분석·요약은 새 답변보다 먼저 받는다.
+- v2 답변의 첫 글자 기한(`AI_CONTRACT__REPLY_FIRST_TOKEN_TIMEOUT_SECONDS`)과 전체 기한(`AI_CONTRACT__REPLY_TOTAL_TIMEOUT_SECONDS`)은 모두 슬롯을 잡은 뒤부터 잰다. 슬롯 대기는 위 대기 상한이 따로 잰다(넘으면 브레이커에 세지 않는 `AiTimeoutError`). 그래서 동시 사용자는 타임아웃 대신 줄을 선다. v2 분석·요약은 대기와 모델 시간을 합쳐 `AI_CONTRACT__JSON_TOTAL_TIMEOUT_SECONDS`(55초) 안에 끝낸다.
+- `AI_PROVIDER_MAX_CONCURRENCY`는 `OLLAMA_NUM_PARALLEL` 이하로 둔다. 더 크면 Ollama 안에서 다시 줄을 서서 첫 글자 기한에 걸린다. API를 여러 프로세스(uvicorn 워커)로 띄우면 슬롯도 프로세스마다 생기므로 합계를 `OLLAMA_NUM_PARALLEL`에 맞춘다. `OLLAMA_NUM_PARALLEL`을 올리면 문맥 메모리(`num_ctx` × 병렬 수)가 늘어나므로 실제 GPU에서 첫 글자 지연을 재고 정한다(미실측).
+- v1 경로는 슬롯 대기 상한 없이 기존처럼 생성 기한 안에서 기다린다.
+
+## 안전 정책 (v2 답변)
+
+v2 답변 경로(`/internal/ai/v2/replies`)에는 보수적인 기본 안전 정책이 켜져 있다. 범위와 문구는 **제품 확인 필요**다. 설명은 [docs/be-contract-v2.md §7-1](docs/be-contract-v2.md#7-1-안전-정책-제품-확인-필요).
+
+| 환경변수 | 기본값 | 뜻 |
+|---|---|---|
+| `AI_SAFETY__ENABLED` | `true` | 규칙 기반 입력·출력 검사와 위기 감지. 프롬프트의 안전 규칙은 끌 수 없다. 운영에서 끄지 않는다 |
+| `AI_SAFETY__ALLOW_EXPLICIT_SEXUAL` | `false` | 성인 간 노골적 성적 묘사 허용. 미성년자 관련은 값과 상관없이 금지 |
+| `AI_SAFETY__CRISIS_ACTION` | `block` | 위기·피해 고백 신호가 있을 때 `block`이면 답변 없이 422 + `safety`(안내 문구)만, `reply`면 캐릭터가 돌봄 답을 하고 `done.safety`로 안내. 제품 결정(2026-12-11) |
+| `AI_SAFETY__CRISIS_MESSAGE` | 109·1577-0199·1388·112/119 안내 | 자해·자살 신호나 피해 고백이 있을 때 `safety.message`로 보내는 문구(캐릭터 텍스트에는 넣지 않는다). 빈 값이면 `safety.crisis`만 간다. 제품·법무 확인 필요 |
+| `AI_SAFETY__BLOCKED_REPLY_FALLBACK` | "…그 얘기는 하지 않을래. 다른 얘기 하자." | 출력 규칙이 답을 멈췄을 때 이어 보내는 대체 문장(`done.safety.blocked`). 빈 값이면 보낸 부분만으로 끝내고, 보낸 것이 없으면 `AiContentBlockedError` |
+| `AI_SAFETY__TERMS_FILE` | (비움: `prompts/safety-terms.v1.json`) | 용어 목록 JSON 파일 |
+| `AI_SAFETY__DISABLED_RULES` | `[]` | 끌 내장 규칙 id(JSON 목록): `minor_sexual`, `minor_character_sexual`, `minor_character_explicit`, `explicit_sexual`, `dangerous_howto`, `self_harm_method`, `crisis`, `abuse_disclosure`, `minor_recent_context`. 모르는 id면 시작하지 않는다 |
+| `AI_SAFETY__EXTRA_RULES` | `[]` | 두 신호 규칙(JSON 목록): `{"id":"gambling","all_of":["토토\|도박","사이트\|주소"],"action":"block","scope":"both"}`. `action`: `block`·`crisis`(입력만)·`flag`(로그만), `scope`: `input`·`output`·`both` |
+| `AI_SAFETY__BLOCKED_INPUT_PATTERNS` | `[]` | (이전 설정, 계속 동작) 한 정규식 = `extra_rules`의 `{"id":"custom","action":"block","scope":"input"}`. 사용자 말·설정에 맞으면 422 |
+| `AI_SAFETY__BLOCKED_OUTPUT_PATTERNS` | `[]` | (이전 설정) 한 정규식 = `{"id":"custom","action":"block","scope":"output"}`. 맞으면 대체 문장으로 끝난다 |
+| `AI_SAFETY__CRISIS_PATTERNS` | `[]` | (이전 설정) 한 정규식 = `{"id":"custom_crisis","action":"crisis","scope":"input"}` |
 
 ## OpenAI로 실행
 

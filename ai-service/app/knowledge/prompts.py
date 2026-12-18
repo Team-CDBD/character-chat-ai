@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 
 PROMPT_DIR = Path(__file__).resolve().parents[2] / "prompts"
-CHAT_VERSIONS = {"chat-v1"}
+CHAT_VERSIONS = {"chat-v1", "chat-v2"}
 
 
 @lru_cache

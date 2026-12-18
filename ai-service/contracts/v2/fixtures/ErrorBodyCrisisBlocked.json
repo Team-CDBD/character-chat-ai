@@ -1,0 +1,10 @@
+{
+  "error": "AiContentBlockedError",
+  "message": "request blocked by safety policy (self_harm_method)",
+  "safety": {
+    "crisis": true,
+    "abuse": false,
+    "blocked": false,
+    "message": "혼자 견디지 마세요. 자살예방상담전화 109(24시간), 정신건강위기상담전화 1577-0199, 청소년상담전화 1388에서 언제든 이야기를 들어 줍니다. 위급하면 112나 119에 바로 연락하세요."
+  }
+}

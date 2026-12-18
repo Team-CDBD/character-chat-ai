@@ -3,16 +3,19 @@
     "ActiveMemory": {
       "properties": {
         "id": {
+          "maxLength": 200,
           "title": "Id",
           "type": "string"
         },
         "kind": {
           "default": "",
+          "maxLength": 200,
           "title": "Kind",
           "type": "string"
         },
         "content": {
           "default": "",
+          "maxLength": 1000,
           "title": "Content",
           "type": "string"
         },
@@ -55,6 +58,10 @@
           "additionalProperties": {
             "type": "number"
           },
+          "maxProperties": 20,
+          "propertyNames": {
+            "maxLength": 100
+          },
           "title": "Relationship",
           "type": "object"
         },
@@ -62,6 +69,7 @@
           "items": {
             "$ref": "#/$defs/ActiveMemory"
           },
+          "maxItems": 200,
           "title": "Memories",
           "type": "array"
         },
@@ -69,6 +77,7 @@
           "items": {
             "$ref": "#/$defs/OpenEvent"
           },
+          "maxItems": 100,
           "title": "Unfinishedevents",
           "type": "array"
         }
@@ -83,6 +92,7 @@
           "type": "integer"
         },
         "content": {
+          "maxLength": 4000,
           "title": "Content",
           "type": "string"
         },
@@ -118,7 +128,12 @@
         },
         "answerSelections": {
           "additionalProperties": {
+            "maxLength": 200,
             "type": "string"
+          },
+          "maxProperties": 100,
+          "propertyNames": {
+            "maxLength": 200
           },
           "title": "Answerselections",
           "type": "object"
@@ -127,6 +142,7 @@
           "items": {
             "$ref": "#/$defs/AnalysisMessage"
           },
+          "maxItems": 100,
           "title": "Messages",
           "type": "array"
         }
@@ -141,11 +157,13 @@
     "OpenEvent": {
       "properties": {
         "id": {
+          "maxLength": 200,
           "title": "Id",
           "type": "string"
         },
         "content": {
           "default": "",
+          "maxLength": 1000,
           "title": "Content",
           "type": "string"
         },
@@ -173,10 +191,12 @@
     "Scope": {
       "properties": {
         "chatRoomId": {
+          "maxLength": 200,
           "title": "Chatroomid",
           "type": "string"
         },
         "conversationCycle": {
+          "maxLength": 200,
           "title": "Conversationcycle",
           "type": "string"
         }

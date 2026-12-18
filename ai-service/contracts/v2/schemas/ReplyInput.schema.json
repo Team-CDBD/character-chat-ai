@@ -3,23 +3,27 @@
     "CharacterSettings": {
       "properties": {
         "name": {
+          "maxLength": 100,
           "minLength": 1,
           "title": "Name",
           "type": "string"
         },
         "introduction": {
           "default": "",
+          "maxLength": 4000,
           "title": "Introduction",
           "type": "string"
         },
         "personality": {
           "default": "",
+          "maxLength": 4000,
           "title": "Personality",
           "type": "string"
         },
         "speechStyle": {
           "anyOf": [
             {
+              "maxLength": 4000,
               "type": "string"
             },
             {
@@ -32,6 +36,7 @@
         "background": {
           "anyOf": [
             {
+              "maxLength": 4000,
               "type": "string"
             },
             {
@@ -43,12 +48,14 @@
         },
         "relationshipToUser": {
           "default": "",
+          "maxLength": 4000,
           "title": "Relationshiptouser",
           "type": "string"
         },
         "additionalSettings": {
           "anyOf": [
             {
+              "maxLength": 4000,
               "type": "string"
             },
             {
@@ -68,6 +75,7 @@
     "GenerationEvent": {
       "properties": {
         "content": {
+          "maxLength": 1000,
           "title": "Content",
           "type": "string"
         },
@@ -98,6 +106,10 @@
           "additionalProperties": {
             "type": "number"
           },
+          "maxProperties": 20,
+          "propertyNames": {
+            "maxLength": 100
+          },
           "title": "Relationship",
           "type": "object"
         },
@@ -105,6 +117,7 @@
           "items": {
             "$ref": "#/$defs/GenerationMemory"
           },
+          "maxItems": 50,
           "title": "Memories",
           "type": "array"
         },
@@ -112,6 +125,7 @@
           "items": {
             "$ref": "#/$defs/GenerationEvent"
           },
+          "maxItems": 50,
           "title": "Unfinishedevents",
           "type": "array"
         }
@@ -122,10 +136,12 @@
     "GenerationMemory": {
       "properties": {
         "kind": {
+          "maxLength": 200,
           "title": "Kind",
           "type": "string"
         },
         "content": {
+          "maxLength": 1000,
           "title": "Content",
           "type": "string"
         },
@@ -159,6 +175,7 @@
     "Persona": {
       "properties": {
         "name": {
+          "maxLength": 100,
           "minLength": 1,
           "title": "Name",
           "type": "string"
@@ -166,6 +183,7 @@
         "age": {
           "anyOf": [
             {
+              "maxLength": 200,
               "type": "string"
             },
             {
@@ -178,6 +196,7 @@
         "role": {
           "anyOf": [
             {
+              "maxLength": 200,
               "type": "string"
             },
             {
@@ -190,6 +209,7 @@
         "relationshipNotes": {
           "anyOf": [
             {
+              "maxLength": 4000,
               "type": "string"
             },
             {
@@ -202,6 +222,7 @@
         "description": {
           "anyOf": [
             {
+              "maxLength": 4000,
               "type": "string"
             },
             {
@@ -234,6 +255,7 @@
           "type": "string"
         },
         "content": {
+          "maxLength": 4000,
           "title": "Content",
           "type": "string"
         }
@@ -249,6 +271,7 @@
   },
   "properties": {
     "requestId": {
+      "maxLength": 200,
       "minLength": 1,
       "title": "Requestid",
       "type": "string"
@@ -270,12 +293,14 @@
     },
     "firstScene": {
       "default": "",
+      "maxLength": 4000,
       "title": "Firstscene",
       "type": "string"
     },
     "summary": {
       "anyOf": [
         {
+          "maxLength": 8000,
           "type": "string"
         },
         {
@@ -289,10 +314,12 @@
       "items": {
         "$ref": "#/$defs/RecentMessage"
       },
+      "maxItems": 100,
       "title": "Recentmessages",
       "type": "array"
     },
     "latestUserMessage": {
+      "maxLength": 2000,
       "title": "Latestusermessage",
       "type": "string"
     },
@@ -307,8 +334,10 @@
     },
     "previousCandidates": {
       "items": {
+        "maxLength": 4000,
         "type": "string"
       },
+      "maxItems": 10,
       "title": "Previouscandidates",
       "type": "array"
     }

@@ -15,6 +15,7 @@ from app.providers.base import (
     ProviderContentBlocked,
     ProviderError,
     ProviderTimeout,
+    Truncated,
     Usage,
     estimate_tokens,
 )
@@ -49,7 +50,7 @@ class OpenAIProvider:
 
     async def stream_chat(
         self, messages: list[PromptMessage], params: ChatParams
-    ) -> AsyncIterator[str | Usage]:
+    ) -> AsyncIterator[str | Usage | Truncated]:
         payload = self._chat_request(messages, params)
         payload.update(stream=True, stream_options={"include_usage": True})
         stopped = False
@@ -75,6 +76,10 @@ class OpenAIProvider:
                         reason = choice.get("finish_reason")
                         if reason == "content_filter":
                             raise ProviderContentBlocked("OpenAI content filter stopped the response")
+                        if reason == "length" and params.allow_truncation:
+                            stopped = True
+                            yield Truncated()
+                            continue
                         if reason and reason != "stop":
                             raise ProviderError("OpenAI response did not finish normally")
                         stopped |= reason == "stop"

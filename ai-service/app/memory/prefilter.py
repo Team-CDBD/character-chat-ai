@@ -21,6 +21,23 @@ _SIGNALS = re.compile(
 )
 
 
+# A character line worth a model call when the user answers it: a time or a proposal / promise. Narrower than
+# _SIGNALS on purpose: kinship and feeling words (오빠, 보고 싶었어, 걱정) say nothing to remember in a character line.
+_PROMISE = re.compile(
+    r"내일|모레|주말|요일|\d+\s*시|저녁|아침|점심|약속|만나|(?:하|가|보|먹)자|볼래|갈래|할래|올래|먹을래|만날래"
+)
+
+
+def has_promise_signal(text: str | None) -> bool:
+    """Time / promise keyword in a character line (v2 analysis pre-filter: a later user line may confirm it)."""
+    return bool(text and _PROMISE.search(text))
+
+
+def has_signal(text: str | None) -> bool:
+    """Time, promise or personal-fact keyword (used for character lines that a user reply may confirm)."""
+    return bool(text and _SIGNALS.search(text))
+
+
 def worth_extracting(user_text: str | None, assistant_text: str, min_chars: int = 12) -> bool:
     text = (user_text or "").strip()
     if not text:
