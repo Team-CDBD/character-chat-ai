@@ -187,16 +187,18 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
 <header class="top">
   <div class="eyebrow">character-chat-ai · ai-service</div>
   <h1>캐릭터 챗 AI 구조도</h1>
+  <div class="note info"><b>2026-12-18 출시 전 점검 반영</b>: PR #12(계약 v2)와 PR #13(출시 전 점검 수정)이 <code>main</code>에 머지되었습니다. 안전 정책(위기 신호면 답변 대신 안내만), 답변 우선 모델 슬롯과 대기 상한, 입력 상한·토큰 예산 거부, 길이 종료 처리는 <a href="#prelaunch">0-1장</a>에 정리했습니다. 남은 결정과 검증 목록: <code>ai-service/docs/prelaunch-review-2026-12-09.md</code>.</div>
   <div class="note info"><b>2026-12-07 백엔드 명세 반영 · 계약 v2</b>: 백엔드가 보낸 api-ai.md에 맞춰 BE 연동은 <a href="#contract-v2">0장 계약 v2</a>(<code>/internal/ai/v2</code>, 상태 없음)로 합니다. 기억·관계·분석 기록은 백엔드가 갖고, AI는 재료를 받아 답변 스트림·기억 후보·요약과 사용량만 돌려줍니다. 1~8장은 v1 경로(Lifecycle 이벤트·Job 큐·AI DB) 기준이며 백엔드가 v2로 붙을 때까지 남겨 둔 이전 구조입니다. 상세 설계와 질문 목록: <code>ai-service/docs/be-contract-v2.md</code>.</div>
   <p class="lead">독립 AI 서비스가 어떤 서버로 나뉘고, 대화 한 턴이 어떤 순서로 처리되며, 아직 없는 BE가 무엇을 만들어 연동해야 하는지 실제 코드 기준으로 정리했습니다. 4장에서는 버튼을 눌러 서버별 처리 단계와 데이터가 바뀌는 모습을 따라갈 수 있습니다.</p>
   <div class="meta">
-    <span>기준: <code>main</code> @ <code>753ffdd</code> (PR #5 · #6 · #9 · #11 머지 후) + PR #12 (계약 v2)</span>
-    <span>작성: 2026-11-28 KST · 개정 2026-12-07 (0장 계약 v2, PR #11 반영, 8장 v2 요청)</span>
+    <span>기준: <code>main</code> @ <code>fdceb2a</code> (PR #12 계약 v2 · PR #13 출시 전 점검 머지 후)</span>
+    <span>작성: 2026-11-28 KST · 개정 2026-12-07 (0장 계약 v2, PR #11 반영, 8장 v2 요청) · 2026-12-18 (0-1장 출시 전 점검, PR #13)</span>
     <span>모델: 기본 Ollama Gemma 4 12B · 선택 OpenAI · Mock</span>
     <span>BE: TypeScript, 명세 수령 (api-ai.md) · 연동 전</span>
   </div>
   <nav class="toc" aria-label="목차">
     <a href="#contract-v2">0. 계약 v2 (백엔드 명세)</a>
+    <a href="#prelaunch">0-1. 안전·동시성·입력 상한</a>
     <a href="#overview">1. 전체 구성</a>
     <a href="#servers">2. 서버별 역할</a>
     <a href="#coroutines">2-1. 워커 코루틴</a>
@@ -248,12 +250,14 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
     BE->>BE: 권한·현재 방 확인, 재료 조회 (forGeneration)
     BE->>AD: generate(ReplyInput, signal)
     AD->>AI: POST /replies
-    AI->>M: 스트리밍 호출 (첫 글자 30초 · 전체 120초)
+    AI->>AI: 입력 상한 · 안전 입력 검사 · 토큰 예산 (걸리면 422, 스트림 없음)
+    AI->>AI: 모델 슬롯 대기 (답변 우선, 상한 30초)
+    AI->>M: 스트리밍 호출 (슬롯 확보 후 첫 글자 30초 · 전체 120초)
     M-->>AI: 토큰
     AI-->>AD: {"type":"delta"} …
     AD-->>BE: delta
     BE-->>FE: SSE delta
-    AI-->>AD: {"type":"done", text, usage}
+    AI-->>AD: {"type":"done", text, usage, safety?}
     BE->>BE: done.text 저장, usage 기록
     Note over BE,AI: 초기화·삭제·기한 초과 → signal.abort() → 연결 종료 → 모델 중단 → AbortError
     BE->>AD: extract(AnalysisInput)
@@ -273,14 +277,86 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
   <div class="two">
     <div class="card">
       <h3>오류 이름</h3>
-      <p><code>AbortError</code>(BE 취소, 어댑터가 던짐) · <code>AiTimeoutError</code> 504 · <code>AiProviderError</code> 502 (서킷 열림 포함) · <code>AiContentBlockedError</code> 422 · 제안: <code>AiInvalidInputError</code> 422, <code>AiUnauthorizedError</code> 401. 본문은 <code>{"error": "&lt;이름&gt;", "message"}</code>.</p>
+      <p><code>AbortError</code>(BE 취소, 어댑터가 던짐) · <code>AiTimeoutError</code> 504 (모델 슬롯 대기 초과도 이 이름, 브레이커 미집계) · <code>AiProviderError</code> 502 (서킷 열림, v2 경로의 예상 못 한 예외 포함) · <code>AiContentBlockedError</code> 422 (안전 입력 검사, 위기 차단) · 제안: <code>AiInvalidInputError</code> 422 (입력 상한·토큰 예산 초과), <code>AiUnauthorizedError</code> 401. 본문은 <code>{"error": "&lt;이름&gt;", "message", "safety"?}</code>.</p>
     </div>
     <div class="card">
       <h3>v1에서 BE로 넘어간 일</h3>
       <p>관련 기억 고르기(v1 하이브리드 검색), Regenerate 같은 재료 보장(v1 Context 스냅샷), 관계 수치 반영 규칙(v1 Reducer), 캐릭터 수정 후 충돌 기억 처리(v1 REVISION Job). 품질에 영향이 있어 백엔드와 공유가 필요합니다.</p>
     </div>
   </div>
-  <div class="note"><b>백엔드와 확인할 것 (기본값으로 구현함)</b>: v1 제거 여부 · <code>recentMessages</code>에 최신 사용자 말 포함 여부 · Regenerate 이전 후보 전달 · 분석 입력 <code>role</code>·<code>now</code> 추가 · 기억 정책 값(중요도 1~5, 200자, 개수 5·5·3) · 관계 축(trust·closeness·tension, 0~100, ±3) · 기한(30초·120초) · 어댑터 배포 방식 · 오류 이름 추가 · 시간대 · 임베딩 경로 필요 여부 · 요약 시점 · 차단 안내 문구. 전체 표는 <code>ai-service/docs/be-contract-v2.md</code> 9절.</div>
+  <div class="note"><b>백엔드와 확인할 것 (기본값으로 구현함)</b>: v1 제거 여부 · <code>recentMessages</code>에 최신 사용자 말 포함 여부 · Regenerate 이전 후보 전달 · 분석 입력 <code>role</code>·<code>now</code> 추가 · 기억 정책 값(중요도 1~5, 200자, 개수 5·5·3) · 관계 축(trust·closeness·tension, 0~100, ±3) · 기한(30초·120초) · 어댑터 배포 방식 · 오류 이름 추가 · 시간대 · 임베딩 경로 필요 여부 · 요약 시점 · 차단 안내 문구 · <code>safety</code> 안내 배너 표시(Q16). 전체 표는 <code>ai-service/docs/be-contract-v2.md</code> 9절.</div>
+</section>
+
+<section id="prelaunch">
+  <header>
+    <div class="eyebrow">0-1 · 출시 전 점검 반영 (2026-12-09 점검, 12-11 결정, PR #13)</div>
+    <h2>답변 하나가 통과하는 관문: 입력 상한 → 안전 검사 → 예산 → 슬롯 → 출력 검사</h2>
+    <p>출시 전 점검에서 P0(안전 정책 없음, 동시 사용자 2명부터 타임아웃, 운영에서 개발 토큰 허용, 입력 크기 상한 없음)와 P1 대부분을 고쳤습니다. 모두 v2 경로(<code>/internal/ai/v2</code>) 기준이며, 백엔드는 오류 이름과 <code>safety</code> 필드만 추가로 처리하면 됩니다.</p>
+  </header>
+  <figure class="diagram"><div class="diagram-scroll"><pre class="mermaid">flowchart TD
+    REQ[&quot;POST /replies (ReplyInput)&quot;] --&gt; LIM{&quot;입력 상한&lt;br/&gt;latestUserMessage 2,000자 등&quot;}
+    LIM -- 넘음 --&gt; E1[&quot;422 AiInvalidInputError&quot;]
+    LIM -- 통과 --&gt; SAF{&quot;안전 입력 검사&lt;br/&gt;사용자 말 · 직전 문장 · 설정 · firstScene&quot;}
+    SAF -- &quot;금지 요청 (미성년 성적 등)&quot; --&gt; E2[&quot;422 AiContentBlockedError&quot;]
+    SAF -- &quot;위기·피해 고백 신호&lt;br/&gt;CRISIS_ACTION=block (기본)&quot; --&gt; E3[&quot;422 AiContentBlockedError&lt;br/&gt;+ safety.crisis/abuse · message&lt;br/&gt;모델 호출 없음&quot;]
+    SAF -- 통과 --&gt; BUD{&quot;토큰 예산 7,260&lt;br/&gt;오래된 대화부터 축소&quot;}
+    BUD -- &quot;필수 부분만으로 넘음&quot; --&gt; E1
+    BUD -- 통과 --&gt; SLOT{&quot;모델 슬롯 대기&lt;br/&gt;답변 우선 · 상한 30초&quot;}
+    SLOT -- 대기 초과 --&gt; E4[&quot;504 AiTimeoutError&lt;br/&gt;(브레이커 미집계)&quot;]
+    SLOT -- 확보 --&gt; GEN[&quot;모델 스트림&lt;br/&gt;첫 글자 30초 · 전체 120초&quot;]
+    GEN --&gt; OUT{&quot;출력 안전 규칙&lt;br/&gt;문장 단위&quot;}
+    OUT -- 걸림 --&gt; FB[&quot;보낸 문장 + 대체 문장&lt;br/&gt;done.safety.blocked&quot;]
+    OUT -- 통과 --&gt; LEN{&quot;출력 상한 600토큰?&quot;}
+    LEN -- 끊김 --&gt; TR[&quot;미완성 문장 빼고 정상 done&lt;br/&gt;지표 TRUNCATED&quot;]
+    LEN -- 아님 --&gt; DONE[&quot;done (text · usage)&quot;]</pre></div><figcaption>v2 답변 경로. 422로 끝나는 경우는 스트림을 시작하지 않고 일반 JSON 오류 본문으로 답합니다.</figcaption></figure>
+  <div class="two">
+    <div class="card">
+      <h3>안전 정책</h3>
+      <ul class="check">
+        <li>v2 답변은 <code>prompts/chat-v2.policy.txt</code>를 씁니다. 안전 규칙이 사용자가 쓴 <code>&lt;character&gt;</code> 설정보다 우선하고, 설정 속 태그 모양 문자열은 전각 괄호로 바꿔 구역을 흉내 낼 수 없게 합니다.</li>
+        <li>입력·출력 규칙은 <code>app/knowledge/safety.py</code>, 용어는 <code>prompts/safety-terms.v1.json</code>에 있고 <code>AI_SAFETY__DISABLED_RULES</code>·<code>EXTRA_RULES</code>로 조정합니다. 회귀 말뭉치(입력 128건, 출력 22건)가 오탐·미탐을 셉니다.</li>
+        <li><b>12-11 결정</b>: 위기·피해 고백 신호가 있으면 캐릭터 답변을 내지 않고 안내만 보냅니다(<code>AI_SAFETY__CRISIS_ACTION=block</code>). 이전의 돌봄 답 + <code>done.safety</code> 방식은 <code>reply</code>로 남겨 두었습니다.</li>
+        <li>안내 문구는 캐릭터 텍스트에 넣지 않고 <code>safety.message</code>로 따로 줍니다. 백엔드는 말풍선 밖 배너로 보여 주면 됩니다(Q16).</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>모델 슬롯과 기한</h3>
+      <ul class="check">
+        <li>모델 호출 슬롯(<code>PrioritySlots</code>, Ollama 기본 1개)은 답변이 기억 분석·요약보다 먼저 받습니다. 분석·요약이 10초 넘게 기다리면 순서를 앞당겨 굶지 않게 합니다(aging).</li>
+        <li>첫 글자·전체 기한은 슬롯을 잡은 뒤부터 셉니다. 슬롯 대기 상한(30초)을 넘으면 <code>AiTimeoutError</code>이지만 서킷 브레이커에는 세지 않습니다.</li>
+        <li>분석·요약은 대기+모델 합계 55초로 끊어서 어댑터 60초보다 먼저 끝납니다. 시작할 때 대기 30 &lt; JSON 55, 대기 30 &lt; 답변 120 순서를 검사합니다.</li>
+        <li>브레이커 half-open은 시험 토큰으로 정확히 한 요청만 통과시킵니다.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="two">
+    <div class="card">
+      <h3>입력 상한과 토큰 예산</h3>
+      <p>스키마에 글자·개수 상한이 있습니다: <code>latestUserMessage</code> 2,000자, <code>recentMessages</code> 100개(각 4,000자), 설정 필드·<code>firstScene</code> 4,000자, <code>summary</code> 8,000자, 답변 재료 기억·사건 각 50개 등. 넘으면 422 <code>AiInvalidInputError</code>이고 <code>message</code>가 필드 경로로 시작합니다. 줄여도 예산을 넘으면 모델에 보내지 않고 같은 오류를 돌려줍니다(분석은 기억·사건부터 덜어 냄). 요약 출력이 8,000자를 넘으면 오래된 쪽을 문장 경계에서 잘라 다음 <code>previousSummary</code>로 그대로 쓸 수 있게 합니다. 전체 표: <code>be-contract-v2.md</code> 「입력 상한」.</p>
+    </div>
+    <div class="card">
+      <h3>그 밖의 수정</h3>
+      <ul class="check">
+        <li><code>AI_ENV</code>가 <code>local</code>/<code>test</code>가 아니면 <code>local-dev-token</code>·빈 토큰·24자 미만 토큰으로는 시작하지 않고, <code>/docs</code>·<code>/openapi.json</code>을 끕니다. 배포 때 <code>AI_ENV=prod</code>를 꼭 넣습니다.</li>
+        <li>캐릭터가 약속을 제안하고 사용자가 "응"으로 받은 경우도 기억 분석에서 모델을 부릅니다(좁은 약속·시간 정규식).</li>
+        <li>관계 변화량 <code>NaN</code>·<code>inf</code>는 거부하거나 정리하고, v2 경로의 예상 못 한 예외는 502 <code>AiProviderError</code> 모양으로 나갑니다.</li>
+        <li>TS 어댑터: JSON이 아닌 스트림 줄은 <code>AiProviderError</code>, <code>node &gt;=20.3</code>, <code>safety</code> 타입 추가.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="table-scroll"><table>
+    <thead><tr><th>새 환경변수</th><th>기본값</th><th>뜻</th></tr></thead>
+    <tbody>
+      <tr><td><code>AI_ENV</code></td><td><code>local</code></td><td><code>local</code>/<code>test</code> 밖이면 개발 토큰 거부, API 문서 끔</td></tr>
+      <tr><td><code>AI_SAFETY__CRISIS_ACTION</code></td><td><code>block</code></td><td>위기·피해 신호 때 <code>block</code>(422 + 안내만) 또는 <code>reply</code>(돌봄 답 + <code>done.safety</code>)</td></tr>
+      <tr><td><code>AI_SAFETY__BLOCKED_REPLY_FALLBACK</code></td><td>"…그 얘기는 하지 않을래. 다른 얘기 하자."</td><td>출력 규칙에 걸린 답을 끝맺는 대체 문장</td></tr>
+      <tr><td><code>AI_SAFETY__TERMS_FILE</code> · <code>DISABLED_RULES</code> · <code>EXTRA_RULES</code></td><td>내장 용어 파일 · 없음</td><td>안전 용어·규칙 조정</td></tr>
+      <tr><td><code>AI_PROVIDER_QUEUE_TIMEOUT_SECONDS</code></td><td>30</td><td>모델 슬롯 대기 상한</td></tr>
+      <tr><td><code>AI_PROVIDER_BACKGROUND_AGING_SECONDS</code></td><td>10</td><td>분석·요약이 이만큼 기다리면 답변보다 먼저 (0이면 끔)</td></tr>
+      <tr><td><code>AI_CONTRACT__JSON_TOTAL_TIMEOUT_SECONDS</code></td><td>55</td><td>분석·요약 대기+모델 합계 기한 (어댑터 60초보다 짧게)</td></tr>
+    </tbody>
+  </table></div>
+  <div class="note"><b>남은 것</b>: 위기·피해 안내 문구와 번호(109, 1577-0199, 1388), 배너 노출 빈도, 대체 문장 말투, 농담("죽고 싶어 ㅋㅋ") 처리는 제품·법무 확인이 필요합니다. 실제 Gemma로 안전·추출 정확도 평가, <code>OLLAMA_NUM_PARALLEL</code>·<code>AI_PROVIDER_MAX_CONCURRENCY</code> 부하 실측, 실제 BE와 E2E, v1 라우트를 끄는 설정, 요청 본문 바이트 상한(리버스 프록시)도 남아 있습니다.</div>
 </section>
 
 <section id="overview">
@@ -881,7 +957,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
   <header>
     <div class="eyebrow">8 · BE 개발 요청</div>
     <h2>BE에 요청할 개발 항목</h2>
-    <p><b>계약 v2 기준 (2026-12-07)</b>: 백엔드 명세대로 붙이면 아래 V2 항목만 하면 됩니다. 그 아래 BE-01~14 표는 v1 경로 기준이며, v1을 걷어내기로 하면(질문 Q1) 필요 없습니다.</p>
+    <p><b>계약 v2 기준 (2026-12-07, 12-18 V2-06 추가)</b>: 백엔드 명세대로 붙이면 아래 V2 항목만 하면 됩니다. 그 아래 BE-01~14 표는 v1 경로 기준이며, v1을 걷어내기로 하면(질문 Q1) 필요 없습니다.</p>
   </header>
   <div class="table-scroll"><table class="req">
     <thead><tr><th>ID</th><th>우선순위</th><th>항목</th><th>계약</th><th>해야 할 일</th><th>완료 기준</th></tr></thead>
@@ -891,6 +967,7 @@ footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line);
       <tr><td><b>V2-03</b></td><td><span class="pill p0">P0</span></td><td><b>기억 분석 연결</b></td><td><code>MemoryAnalyzer.extract</code></td><td><ul><li><code>FakeMemoryAnalyzer</code> 자리에 <code>ai.memoryAnalyzer</code></li><li>가능하면 <code>messages[].role</code>과 <code>now</code>를 함께 보냄 (제안 필드)</li></ul></td><td>면접 일정 대화 후 SCHEDULE 기억과 OPEN 사건이 저장됨</td></tr>
       <tr><td><b>V2-04</b></td><td><span class="pill p1">P1</span></td><td><b>요약 연결</b></td><td><code>Summarizer.summarize</code></td><td><ul><li>소유·갱신 시점을 정한 뒤 호출. <code>coveredToSequence</code> 다음부터 다음 호출에 보냄</li></ul></td><td>긴 대화에서 <code>summary</code>가 <code>ReplyInput</code>에 들어감</td></tr>
       <tr><td><b>V2-05</b></td><td><span class="pill p1">P1</span></td><td><b>정책 값과 질문 답변</b></td><td><code>ai-service/docs/be-contract-v2.md</code> 9절</td><td><ul><li>Q1~Q15 답변. 기억 정책 값·관계 축·기한을 AI의 <code>AI_CONTRACT__*</code>와 맞춤</li></ul></td><td>BE 검증에서 AI 후보 묶음이 거절되지 않음</td></tr>
+      <tr><td><b>V2-06</b></td><td><span class="pill p0">P0</span></td><td><b>안전 안내 배너와 차단 처리</b></td><td><code>safety</code> 필드 (Q16), <a href="#prelaunch">0-1장</a></td><td><ul><li>422 <code>AiContentBlockedError</code>에 <code>safety.crisis</code>/<code>abuse</code>가 있으면 캐릭터 답 없이 <code>safety.message</code>를 안내 배너로 표시</li><li><code>done.safety.blocked</code>면 <code>done.text</code>(대체 문장 포함)를 그대로 저장</li><li>422 <code>AiInvalidInputError</code>는 재시도하지 않음, 슬롯 대기 초과 <code>AiTimeoutError</code>는 잠시 뒤 재시도 가능</li></ul></td><td>위기 문장을 보내면 말풍선 없이 상담 안내만 보임</td></tr>
     </tbody>
   </table></div>
   <header>
