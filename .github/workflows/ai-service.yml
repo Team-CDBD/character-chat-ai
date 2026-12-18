@@ -33,3 +33,16 @@ jobs:
       - run: ruff check .
       - run: python -m tools.export_contracts --check
       - run: pytest -q
+
+  ts-client:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-service/clients/typescript
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm test

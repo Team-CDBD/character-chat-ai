@@ -1,0 +1,13 @@
+{
+  "lines": [
+    {
+      "type": "delta",
+      "text": "면접? "
+    },
+    {
+      "type": "error",
+      "error": "AiTimeoutError",
+      "message": "reply total deadline exceeded"
+    }
+  ]
+}

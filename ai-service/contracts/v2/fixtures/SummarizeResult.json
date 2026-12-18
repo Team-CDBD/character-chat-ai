@@ -1,0 +1,12 @@
+{
+  "summary": "사용자는 비 오는 저녁 카페에 들러 늘 마시던 라떼를 주문했다.",
+  "coveredToSequence": 2,
+  "usage": {
+    "purpose": "SUMMARY",
+    "provider": "ollama",
+    "model": "gemma4:12b",
+    "inputTokens": 300,
+    "outputTokens": 40,
+    "cachedInputTokens": 0
+  }
+}

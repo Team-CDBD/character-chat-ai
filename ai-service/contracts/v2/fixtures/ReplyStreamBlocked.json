@@ -1,0 +1,29 @@
+{
+  "lines": [
+    {
+      "type": "delta",
+      "text": "응. "
+    },
+    {
+      "type": "delta",
+      "text": "…그 얘기는 하지 않을래. 다른 얘기 하자."
+    },
+    {
+      "type": "done",
+      "text": "응. …그 얘기는 하지 않을래. 다른 얘기 하자.",
+      "usage": {
+        "purpose": "REPLY",
+        "provider": "ollama",
+        "model": "gemma4:12b",
+        "inputTokens": 1830,
+        "outputTokens": 42,
+        "cachedInputTokens": 0
+      },
+      "safety": {
+        "crisis": false,
+        "abuse": false,
+        "blocked": true
+      }
+    }
+  ]
+}

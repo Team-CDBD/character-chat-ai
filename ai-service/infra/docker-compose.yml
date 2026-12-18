@@ -18,11 +18,18 @@ x-ai-env: &ai-env
   # Optional: tuning overrides as a JSON file, e.g. AI_TUNING_FILE=/srv/local/tuning.json (docs/tuning.md)
   AI_TUNING_FILE:
   AI_REINDEX_INTERVAL_SECONDS:
+  # Model slots per process (Ollama default 1) and the v2 wait limit for a slot. Keep the slots at or below the
+  # Ollama service's OLLAMA_NUM_PARALLEL (README 「동시 사용자와 모델 슬롯」).
+  AI_PROVIDER_MAX_CONCURRENCY:
+  AI_PROVIDER_QUEUE_TIMEOUT_SECONDS:
+  AI_PROVIDER_BACKGROUND_AGING_SECONDS:
 
 services:
   ollama:
     image: ollama/ollama:latest
     profiles: [ollama]
+    environment:
+      OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL:-1}
     volumes: [ollama-models:/root/.ollama]
 
   db:

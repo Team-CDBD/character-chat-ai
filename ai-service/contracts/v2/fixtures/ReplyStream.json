@@ -1,0 +1,24 @@
+{
+  "lines": [
+    {
+      "type": "delta",
+      "text": "면접? "
+    },
+    {
+      "type": "delta",
+      "text": "…잘 될 거야."
+    },
+    {
+      "type": "done",
+      "text": "면접? …잘 될 거야.",
+      "usage": {
+        "purpose": "REPLY",
+        "provider": "ollama",
+        "model": "gemma4:12b",
+        "inputTokens": 1830,
+        "outputTokens": 42,
+        "cachedInputTokens": 0
+      }
+    }
+  ]
+}

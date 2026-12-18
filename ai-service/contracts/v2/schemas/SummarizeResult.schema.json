@@ -1,0 +1,75 @@
+{
+  "$defs": {
+    "Usage": {
+      "additionalProperties": false,
+      "properties": {
+        "purpose": {
+          "enum": [
+            "REPLY",
+            "RETRY",
+            "REGENERATE",
+            "MEMORY_EXTRACTION",
+            "SUMMARY",
+            "EMBEDDING"
+          ],
+          "title": "Purpose",
+          "type": "string"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "inputTokens": {
+          "minimum": 0,
+          "title": "Inputtokens",
+          "type": "integer"
+        },
+        "outputTokens": {
+          "minimum": 0,
+          "title": "Outputtokens",
+          "type": "integer"
+        },
+        "cachedInputTokens": {
+          "minimum": 0,
+          "title": "Cachedinputtokens",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "purpose",
+        "provider",
+        "model",
+        "inputTokens",
+        "outputTokens",
+        "cachedInputTokens"
+      ],
+      "title": "Usage",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "summary": {
+      "title": "Summary",
+      "type": "string"
+    },
+    "coveredToSequence": {
+      "title": "Coveredtosequence",
+      "type": "integer"
+    },
+    "usage": {
+      "$ref": "#/$defs/Usage"
+    }
+  },
+  "required": [
+    "summary",
+    "coveredToSequence",
+    "usage"
+  ],
+  "title": "SummarizeResult",
+  "type": "object"
+}

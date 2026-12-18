@@ -1,0 +1,19 @@
+{
+  "scope": {
+    "chatRoomId": "8a6e0f8e-1f7b-4d0c-9c43-5b8e2f9d7a10",
+    "conversationCycle": "c3f1d2b4-0a9e-4e5f-8b7c-6d5e4f3a2b1c"
+  },
+  "previousSummary": null,
+  "messages": [
+    {
+      "sequence": 1,
+      "role": "USER",
+      "content": "안녕, 오늘도 라떼"
+    },
+    {
+      "sequence": 2,
+      "role": "CHARACTER",
+      "content": "앉아. 금방 줄게."
+    }
+  ]
+}
